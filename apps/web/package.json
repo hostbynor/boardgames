@@ -1,0 +1,29 @@
+{
+  "name": "@boardgames/web",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview --host",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@boardgames/game-core": "*",
+    "@boardgames/protocol": "*",
+    "@fontsource/be-vietnam-pro": "^5.1.1",
+    "@fontsource/newsreader": "^5.1.1",
+    "@fontsource/vt323": "^5.1.1",
+    "colyseus.js": "^0.16.7",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vite-plugin-pwa": "^0.21.1"
+  }
+}

@@ -1,0 +1,640 @@
+/* app.css · Layout chuẩn dautri.com + Nor Design System tokens + design.local.md */
+
+/* ===== SHELL SẢNH CHÍNH ===== */
+.app-layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  min-height: calc(100dvh - 57px);
+}
+
+.app-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  padding: var(--s5) var(--s4);
+  border-right: var(--line) solid var(--border);
+  background: var(--bg);
+}
+
+.app-sidebar__nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.app-sidebar__nav .btn {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.app-main {
+  min-width: 0;
+  padding: var(--s5) 20px var(--s8);
+}
+
+.mobile-only {
+  display: none;
+}
+
+.mobile-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  background: #00000080;
+}
+
+.mobile-drawer__panel {
+  width: min(300px, 84vw);
+  height: 100%;
+  padding: var(--s5) var(--s4);
+  background: var(--bg);
+  border-right: var(--line) solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  overflow-y: auto;
+}
+
+/* ===== LOBBY DAUTRI PARITY ===== */
+.lobby-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s4);
+  align-items: end;
+  padding-bottom: var(--s4);
+  border-bottom: var(--line) solid var(--border);
+}
+
+.lobby-join-form {
+  display: flex;
+  gap: var(--s2);
+  align-items: stretch;
+}
+
+.lobby-join-form .input {
+  width: 136px;
+  font-family: var(--font-osd);
+  font-size: 1.25rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.lobby-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: var(--s5);
+  align-items: start;
+}
+
+.public-rooms-box {
+  border: var(--line) solid var(--border-strong);
+  background: var(--surface);
+  padding: var(--s4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.public-room-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s2) 0;
+  border-bottom: var(--line) solid var(--border);
+}
+
+.public-room-item:last-child {
+  border-bottom: 0;
+}
+
+.game-tile-grid {
+  display: grid;
+  gap: var(--s3);
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+
+.game-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s3);
+  background: var(--surface);
+  border: var(--line) solid var(--border);
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+  transition: border-color var(--t-ui) var(--ease), transform var(--t-ui) var(--ease);
+}
+
+.game-tile:hover:not(:disabled) {
+  border-color: var(--text);
+  transform: translateY(-1px);
+}
+
+.game-tile:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.game-tile__cover {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: var(--line) solid var(--border);
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.game-tile__title {
+  font-family: var(--font-serif);
+  font-size: 1.15rem;
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+/* ===== TABLETOP SHELL 100dvh (TRONG PHÒNG CHƠI) ===== */
+.tabletop-shell {
+  height: 100dvh;
+  width: 100%;
+  display: grid;
+  grid-template-rows: 56px minmax(0, 1fr) 56px;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  touch-action: manipulation;
+  overscroll-behavior: contain;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.tabletop-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: 0 12px;
+  height: 56px;
+  border-bottom: var(--line) solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.tabletop-seats {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  overflow-x: auto;
+  overflow-y: hidden;
+  min-width: 0;
+  flex: 1;
+  scrollbar-width: none;
+}
+
+.tabletop-seats::-webkit-scrollbar {
+  display: none;
+}
+
+.seat-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 4px 10px 4px 4px;
+  border: var(--line) solid var(--border);
+  background: var(--bg);
+  flex-shrink: 0;
+  height: 42px;
+}
+
+.seat-pill--active {
+  box-shadow: inset 0 0 0 2px var(--rec);
+}
+
+.seat-pill__avatar {
+  width: 28px;
+  height: 28px;
+  border: var(--line) solid var(--border-strong);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.seat-pill__name {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  max-width: 96px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.seat-pill__clock {
+  font-variant-numeric: tabular-nums;
+  min-width: 58px;
+}
+
+.tabletop-stage {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s2);
+  overflow: hidden;
+  contain: layout size;
+}
+
+.tabletop-stage__inner {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.game-board {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 3-Slot Locked Board Frame */
+.board-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: var(--slot-top, 40px) minmax(0, 1fr) var(--slot-dock, 56px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+  overflow: hidden;
+}
+
+.board-frame__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.board-frame__top::-webkit-scrollbar {
+  display: none;
+}
+
+.board-frame__stage {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  container-type: size;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.board-frame__dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.board-frame__dock::-webkit-scrollbar {
+  display: none;
+}
+
+.board-frame__popover {
+  position: absolute;
+  bottom: var(--s2);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: min(460px, calc(100% - 16px));
+  padding: var(--s3);
+  background: var(--bg);
+  border: var(--line) solid var(--border-strong);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+/* Container-Query Board Sizing (Zero ResizeObserver Jitter) */
+.board-square {
+  width: min(100cqw, 100cqh, var(--board-max, 540px));
+  height: min(100cqw, 100cqh, var(--board-max, 540px));
+  container-type: size;
+  flex-shrink: 0;
+}
+
+.board-ratio {
+  --ar: calc(var(--w, 1) / var(--h, 1));
+  width: min(100cqw, calc(100cqh * var(--ar)), var(--board-max-w, 600px));
+  aspect-ratio: var(--w, 1) / var(--h, 1);
+  container-type: size;
+  flex-shrink: 0;
+}
+
+/* Immutable Locked Grid */
+.locked-grid {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  border: var(--line) solid var(--border-strong);
+  background: var(--surface);
+  contain: strict;
+}
+
+.locked-grid__cell {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+.locked-grid__cell--selected {
+  box-shadow: inset 0 0 0 2px var(--rec);
+}
+
+.locked-grid__cell--highlight {
+  box-shadow: inset 0 0 0 2px var(--ok);
+}
+
+.locked-grid__content {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  line-height: 1;
+  font-family: var(--font-osd);
+  font-size: calc(0.68 * (100cqw / var(--cols)));
+}
+
+.tabletop-dock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: 0 12px;
+  height: 56px;
+  border-top: var(--line) solid var(--border);
+  background: var(--surface);
+}
+
+.tabletop-dock__group {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+/* Overlay Phòng chờ & Kết thúc trận */
+.stage-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s4);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+
+.stage-overlay__card {
+  width: min(460px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: var(--s5);
+  background: var(--bg);
+  border: var(--line) solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+
+/* Ngăn kéo Chat trượt phải / dưới */
+.chat-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: #00000080;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.chat-drawer-panel {
+  width: min(360px, 100vw);
+  height: 100%;
+  background: var(--bg);
+  border-left: var(--line) solid var(--border-strong);
+  padding: var(--s4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.room-chat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  flex: 1;
+  min-height: 0;
+}
+
+.room-chat__log {
+  flex: 1;
+  min-height: 140px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s2);
+  border: var(--line) solid var(--border);
+  background: var(--surface);
+  font-size: var(--text-sm);
+}
+
+.room-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+.room-reactions .btn {
+  min-width: 44px;
+  padding: var(--s1) var(--s2);
+}
+
+/* FX Engine */
+.fx-callout-stack {
+  position: absolute;
+  top: var(--s3);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s1);
+  pointer-events: none;
+}
+
+.fx-callout {
+  padding: 4px 12px;
+  background: var(--text);
+  color: var(--bg);
+  border: var(--line) solid var(--rec);
+  font: 400 1.25rem/1.1 var(--font-osd);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  animation: fx-pop var(--t-ui) var(--ease);
+}
+
+.fx-shake {
+  animation: fx-shake-kf 220ms linear;
+}
+
+@keyframes fx-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes fx-shake-kf {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  50% { transform: translateX(4px); }
+  75% { transform: translateX(-2px); }
+}
+
+/* Màu phe giới hạn trong .game-board & .seat-pill (design.local.md mục 1) */
+.team-1 { color: var(--team-1); border-color: var(--team-1); }
+.team-2 { color: var(--team-2); border-color: var(--team-2); }
+.team-3 { color: var(--team-3); border-color: var(--team-3); }
+.team-4 { color: var(--team-4); border-color: var(--team-4); }
+
+.seat-card {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3);
+  background: var(--surface);
+  border: var(--line) solid var(--border);
+}
+.seat-card__avatar {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border: var(--line) solid var(--border-strong);
+  background: var(--bg);
+}
+.seat-card__meta { min-width: 0; flex: 1; }
+.seat-card__name {
+  font-weight: 500;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pass-veil {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s4);
+  min-height: 260px;
+  width: min(440px, 100%);
+  padding: var(--s6);
+  text-align: center;
+  border: var(--line) dashed var(--border-strong);
+  background: var(--surface);
+}
+
+/* Card Fan & Action Dock Helpers */
+.card-hand-scroll {
+  display: flex;
+  gap: 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 6px 4px;
+  align-items: flex-end;
+}
+
+.board-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+}
+
+/* Responsive Mobile <= 760px */
+@media (max-width: 760px) {
+  .app-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-sidebar {
+    display: none;
+  }
+  .mobile-only {
+    display: inline-flex;
+  }
+  .app-main {
+    padding: var(--s4) 14px calc(var(--s8) + env(safe-area-inset-bottom, 0px));
+  }
+  .lobby-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lobby-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .game-tile-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s2);
+  }
+  .game-tile {
+    padding: var(--s2);
+  }
+  .game-tile__title {
+    font-size: 1rem;
+  }
+  .tabletop-stage {
+    padding: var(--s2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-callout, .fx-shake, .game-tile {
+    animation: none !important;
+    transition: none !important;
+  }
+}

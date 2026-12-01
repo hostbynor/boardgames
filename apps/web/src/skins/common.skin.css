@@ -1,0 +1,69 @@
+/* common.skin.css · Lớp mỹ thuật mặc định cho AI Studio chỉnh sửa / mở rộng */
+
+.skin-card {
+  position: relative;
+  min-width: 58px;
+  height: 84px;
+  padding: 6px;
+  border: var(--line) solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--font-osd);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform var(--t-ui) var(--ease), border-color var(--t-ui) var(--ease);
+}
+
+.skin-card:hover:not(:disabled) {
+  transform: translateY(-4px);
+}
+
+.skin-card--selected {
+  transform: translateY(-6px);
+  box-shadow: inset 0 0 0 2px var(--rec);
+}
+
+.skin-card--back {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--surface),
+    var(--surface) 4px,
+    var(--bg) 4px,
+    var(--bg) 8px
+  );
+}
+
+.skin-card:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.skin-dice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--line) solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.skin-dice--rolling {
+  animation: skin-dice-spin 240ms linear infinite;
+}
+
+@keyframes skin-dice-spin {
+  0% { transform: rotate(0deg); }
+  50% { transform: rotate(8deg) scale(1.04); }
+  100% { transform: rotate(0deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skin-card, .skin-dice--rolling {
+    animation: none !important;
+    transition: none !important;
+  }
+}
