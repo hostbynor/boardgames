@@ -1,0 +1,22 @@
+{
+  "name": "boardgames-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "boardgames · Nor — Nền tảng trò chơi đa nền tảng Online/Offline",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n srv,web -c cyan,yellow \"npm run dev -w @boardgames/server\" \"npm run dev -w @boardgames/web\"",
+    "dev:server": "npm run dev -w @boardgames/server",
+    "dev:web": "npm run dev -w @boardgames/web",
+    "build": "npm run build -w @boardgames/protocol && npm run build -w @boardgames/game-core && npm run build -w @boardgames/server && npm run build -w @boardgames/web",
+    "test": "npm run test -w @boardgames/game-core",
+    "typecheck": "npm run typecheck -w @boardgames/protocol && npm run typecheck -w @boardgames/game-core && npm run typecheck -w @boardgames/server && npm run typecheck -w @boardgames/web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2"
+  }
+}
