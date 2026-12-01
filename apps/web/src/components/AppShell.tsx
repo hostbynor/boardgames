@@ -54,6 +54,7 @@ export function AppShell({
             key={item.id}
             type="button"
             className={`btn ${route === item.id && !inRoom ? 'btn--primary' : ''}`}
+            aria-current={route === item.id && !inRoom ? 'page' : undefined}
             onClick={() => {
               onNavigate(item.id);
               setDrawerOpen(false);
@@ -64,7 +65,7 @@ export function AppShell({
         ))}
       </nav>
 
-      <div className="stack" style={{ marginTop: 'auto' }}>
+      <div className="stack" style={{ marginTop: 'auto', gap: 'var(--s2)' }}>
         <button type="button" className="btn" onClick={onToggleTheme}>
           Giao diện: {theme === 'light' ? 'Sáng' : 'Tối'}
         </button>
@@ -83,9 +84,11 @@ export function AppShell({
             type="button"
             className="btn mobile-only"
             aria-label="Mở menu"
+            aria-expanded={drawerOpen}
             onClick={() => setDrawerOpen(true)}
+            style={{ padding: 'var(--s1) var(--s3)' }}
           >
-            Menu
+            ☰
           </button>
           <a
             href="#/"
@@ -97,15 +100,23 @@ export function AppShell({
           >
             <NorLogo />
           </a>
-          <span className="osd">/ boardgames</span>
+          <span className="osd desktop-only">/ boardgames</span>
         </div>
 
-        <div className="row">
+        <div className="nor-bar__actions">
           <span className={`tag ${isOnline && serverReachable ? 'tag--ok' : 'tag--warn'}`}>
             {isOnline && serverReachable ? 'ONLINE' : 'OFFLINE'}
           </span>
-          <a className="btn" href="https://hostbynor.id.vn">
-            ← Trang chính
+          <button
+            type="button"
+            className="btn nor-bar__theme-btn"
+            onClick={onToggleTheme}
+            aria-label={theme === 'light' ? 'Chuyển sang giao diện Tối' : 'Chuyển sang giao diện Sáng'}
+          >
+            {theme === 'light' ? '◐ Tối' : '◑ Sáng'}
+          </button>
+          <a className="btn desktop-only nor-bar__ext-link" href="https://hostbynor.id.vn">
+            ← Nor
           </a>
         </div>
       </header>
@@ -123,7 +134,7 @@ export function AppShell({
         <div className="mobile-drawer" onClick={() => setDrawerOpen(false)}>
           <div className="mobile-drawer__panel" onClick={(e) => e.stopPropagation()}>
             <div className="row" style={{ justifyContent: 'space-between' }}>
-              <span className="osd rec">Menu</span>
+              <span className="osd rec">Menu · boardgames</span>
               <button type="button" className="btn" onClick={() => setDrawerOpen(false)}>
                 Đóng
               </button>

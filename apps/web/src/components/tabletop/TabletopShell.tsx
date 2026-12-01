@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { GamePlugin, GameResult } from '@boardgames/game-core';
-import type { GameSessionTransport, ReactionEvent, RoomSnapshot } from '@boardgames/protocol';
+import type { BotLevel, GameSessionTransport, ReactionEvent, RoomSnapshot } from '@boardgames/protocol';
 import { FxOverlay } from '../../fx/FxOverlay';
 import { getFxEnabled, setFxEnabled, type FxCallout } from '../../fx/useBoardFx';
+import { getGameSkin } from '../../skins/registry';
 import { PixelAvatar } from '../NorLogo';
 
 interface TabletopShellProps {
@@ -19,6 +20,7 @@ interface TabletopShellProps {
 }
 
 const QUICK_EMOJIS = ['👍', '😂', '🔥', '😮', '👏', '❤️'];
+const TEAM_GLYPHS = ['▲', '●', '■', '◆'] as const;
 
 function formatMs(ms: number): string {
   const sec = Math.max(0, Math.ceil(ms / 1000));
@@ -45,11 +47,13 @@ export function TabletopShell({
   const [chatInput, setChatInput] = useState('');
   const [copied, setCopied] = useState(false);
   const [fxOn, setFxOn] = useState(() => getFxEnabled());
+  const [botLevelToAdd, setBotLevelToAdd] = useState<BotLevel>('medium');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [activeBubble, setActiveBubble] = useState<ReactionEvent | null>(null);
 
   const isHost = snapshot.hostId === viewerId;
   const publicActiveIds = snapshot.activeWindow?.publicActiveActorIds ?? [];
+  const Cover = getGameSkin(plugin.id).Cover;
 
   useEffect(() => {
     if (!chatOpen && snapshot.chat.length > 0) {
@@ -64,13 +68,13 @@ export function TabletopShell({
   useEffect(() => {
     if (!lastReaction) return;
     setActiveBubble(lastReaction);
-    const t = setTimeout(() => setActiveBubble(null), 2200);
+    const t = setTimeout(() => setActiveBubble(null), 2400);
     return () => clearTimeout(t);
   }, [lastReaction]);
 
   useEffect(() => {
     if (snapshot.status !== 'playing') return;
-    const id = setInterval(() => setNowMs(Date.now()), 400);
+    const id = setInterval(() => setNowMs(Date.now()), 300);
     return () => clearInterval(id);
   }, [snapshot.status]);
 
@@ -97,6 +101,10 @@ export function TabletopShell({
       ? Math.max(0, Math.ceil((snapshot.turnDeadlineMs - nowMs) / 1000))
       : null;
 
+  const rankedPlayers = result?.scores
+    ? [...snapshot.players].sort((a, b) => (result.scores?.[b.id] ?? 0) - (result.scores?.[a.id] ?? 0))
+    : snapshot.players;
+
   return (
     <div className="tabletop-shell">
       {/* Top HUD: Fixed-height Seat Strip + Clocks */}
@@ -106,10 +114,14 @@ export function TabletopShell({
             const isPublicTurn = snapshot.status === 'playing' && publicActiveIds.includes(p.id);
             const playerClock = snapshot.clocks?.[p.id];
             const bubble = activeBubble?.senderId === p.id ? activeBubble.emoji : null;
+            const glyph = TEAM_GLYPHS[idx % 4];
+            const isUrgent =
+              (playerClock && playerClock.remainingMs < 15000) ||
+              (isPublicTurn && secondsLeft !== null && secondsLeft <= 5);
 
             let subText = `Ghế ${idx + 1}`;
             if (!p.connected) subText = 'Mất mạng';
-            else if (snapshot.status === 'waiting') subText = p.ready ? 'Sẵn sàng' : 'Chờ';
+            else if (snapshot.status === 'waiting') subText = p.ready ? 'Sẵn sàng' : 'Đang chờ';
             else if (playerClock) {
               subText = formatMs(playerClock.remainingMs);
             } else if (isPublicTurn) {
@@ -119,15 +131,17 @@ export function TabletopShell({
             return (
               <div
                 key={p.id}
-                className={`seat-pill ${isPublicTurn ? 'seat-pill--active' : ''} team-${(idx % 4) + 1}`}
+                className={`seat-pill ${isPublicTurn ? 'seat-pill--active' : ''} ${!p.connected ? 'seat-pill--offline' : ''} team-${(idx % 4) + 1}`}
+                aria-current={isPublicTurn ? 'true' : undefined}
               >
                 <PixelAvatar seed={p.avatarSeed} size={28} />
-                <div style={{ minWidth: 0 }}>
+                <div className="seat-pill__body">
                   <div className="seat-pill__name">
+                    <span className="seat-pill__glyph" aria-hidden="true">{glyph}</span>
                     {p.name}
                     {p.isBot ? ' · BOT' : ''}
                   </div>
-                  <div className="osd seat-pill__clock" style={{ fontSize: '0.8rem', lineHeight: 1 }}>
+                  <div className={`osd seat-pill__clock ${isUrgent ? 'seat-pill__clock--urgent' : ''}`}>
                     {bubble ? `${bubble} ${subText}` : subText}
                   </div>
                 </div>
@@ -136,14 +150,32 @@ export function TabletopShell({
           })}
         </div>
 
-        <span className="tag" style={{ flexShrink: 0 }}>
-          {snapshot.mode.startsWith('online') ? snapshot.code : 'OFFLINE'}
-        </span>
+        {snapshot.mode.startsWith('online') ? (
+          <button
+            type="button"
+            className="btn hud-code-btn"
+            onClick={() => void handleCopyInvite()}
+            aria-label="Chép mã mời phòng"
+          >
+            {copied ? 'ĐÃ CHÉP' : snapshot.code}
+          </button>
+        ) : (
+          <span className="tag" style={{ flexShrink: 0 }}>
+            {snapshot.mode === 'pass-and-play' ? 'CHUYỀN MÁY' : snapshot.mode === 'solo' ? 'SOLO' : 'BOT'}
+          </span>
+        )}
       </header>
 
       {/* Center Stage: overflow: hidden + inner shake wrapper */}
       <main className="tabletop-stage">
         <FxOverlay callouts={callouts} />
+
+        {activeBubble && (
+          <div className="reaction-float" aria-live="polite">
+            <span>{activeBubble.emoji}</span>
+            <span>{snapshot.players.find((p) => p.id === activeBubble.senderId)?.name ?? ''}</span>
+          </div>
+        )}
 
         {snapshot.lastError && (
           <div
@@ -189,7 +221,7 @@ export function TabletopShell({
         {snapshot.status === 'waiting' && (
           <div className="stage-overlay">
             <div className="stage-overlay__card">
-              <div className="row" style={{ justifyContent: 'space-between' }}>
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
                   <span className="osd rec">
                     {snapshot.isPrivate ? 'Phòng riêng tư' : 'Phòng công khai'} · {snapshot.players.length}/{plugin.maxPlayers}
@@ -198,23 +230,40 @@ export function TabletopShell({
                 </div>
                 {snapshot.mode.startsWith('online') && (
                   <button type="button" className="btn" onClick={() => void handleCopyInvite()}>
-                    {copied ? 'Đã chép' : `Mã: ${snapshot.code}`}
+                    {copied ? 'Đã chép link' : `Mã: ${snapshot.code}`}
                   </button>
                 )}
               </div>
 
               <div className="stack" style={{ gap: 'var(--s2)' }}>
-                {snapshot.players.map((p) => (
-                  <div key={p.id} className="row" style={{ justifyContent: 'space-between', borderBottom: 'var(--line) solid var(--border)', paddingBottom: 6 }}>
-                    <span>
-                      <strong>{p.name}</strong> {p.id === snapshot.hostId ? '(Chủ phòng)' : ''} {p.isBot ? '· Máy' : ''}
-                    </span>
-                    <div className="row">
+                {snapshot.players.map((p, idx) => (
+                  <div key={p.id} className="waiting-seat-row">
+                    <div className="row" style={{ gap: 'var(--s2)', minWidth: 0 }}>
+                      <PixelAvatar seed={p.avatarSeed} size={28} />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 500, fontSize: 'var(--text-sm)' }}>
+                          <span className={`team-${(idx % 4) + 1}`} style={{ marginRight: 5 }} aria-hidden="true">
+                            {TEAM_GLYPHS[idx % 4]}
+                          </span>
+                          {p.name}
+                        </div>
+                        <div className="osd" style={{ fontSize: '0.82rem' }}>
+                          {p.id === snapshot.hostId ? 'Chủ phòng' : p.isBot ? 'Máy (Bot)' : 'Người chơi'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="row" style={{ gap: 'var(--s2)' }}>
                       <span className={`tag ${p.ready ? 'tag--ok' : ''}`}>
                         {p.ready ? 'Sẵn sàng' : 'Đang chờ'}
                       </span>
                       {isHost && p.isBot && (
-                        <button type="button" className="btn" onClick={() => void transport.removeBot(p.id)}>
+                        <button
+                          type="button"
+                          className="btn btn--danger"
+                          style={{ padding: '4px 10px' }}
+                          onClick={() => void transport.removeBot(p.id)}
+                          aria-label={`Xóa máy ${p.name}`}
+                        >
                           Xóa
                         </button>
                       )}
@@ -223,12 +272,29 @@ export function TabletopShell({
                 ))}
               </div>
 
-              <div className="row">
-                {isHost && plugin.supportsOfflineBot && snapshot.players.length < plugin.maxPlayers && (
-                  <button type="button" className="btn" onClick={() => void transport.addBot('medium')}>
+              {isHost && plugin.supportsOfflineBot && snapshot.players.length < plugin.maxPlayers && (
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <select
+                    aria-label="Chọn độ khó máy thêm vào"
+                    className="input"
+                    style={{ width: 'auto', flex: 1 }}
+                    value={botLevelToAdd}
+                    onChange={(e) => setBotLevelToAdd(e.target.value as BotLevel)}
+                  >
+                    <option value="easy">Bot Dễ</option>
+                    <option value="medium">Bot Trung bình</option>
+                    <option value="hard">Bot Khó</option>
+                  </select>
+                  <button type="button" className="btn" onClick={() => void transport.addBot(botLevelToAdd)}>
                     + Thêm máy
                   </button>
-                )}
+                </div>
+              )}
+
+              <div className="row" style={{ justifyContent: 'space-between', paddingTop: 'var(--s2)', borderTop: 'var(--line) solid var(--border)' }}>
+                <button type="button" className="btn" onClick={onLeave}>
+                  Về sảnh
+                </button>
                 {isHost ? (
                   <button
                     type="button"
@@ -237,8 +303,8 @@ export function TabletopShell({
                     onClick={() => void transport.startGame()}
                   >
                     {snapshot.players.length < plugin.minPlayers
-                      ? `Chờ ${plugin.minPlayers - snapshot.players.length} người`
-                      : 'Bắt đầu'}
+                      ? `Cần thêm ${plugin.minPlayers - snapshot.players.length} người`
+                      : 'Bắt đầu ván'}
                   </button>
                 ) : (
                   <button type="button" className="btn btn--primary" onClick={() => void transport.toggleReady()}>
@@ -254,7 +320,7 @@ export function TabletopShell({
         {result?.finished && (
           <div className="stage-overlay">
             <div className="stage-overlay__card">
-              <span className="osd rec">Kết thúc ván đấu</span>
+              <span className="osd rec">Kết thúc ván đấu · {plugin.name}</span>
               <h2 style={{ marginBottom: 0 }}>
                 {result.isDraw
                   ? 'Hòa nhau!'
@@ -265,22 +331,36 @@ export function TabletopShell({
                         .join(', ') || 'Hoàn thành'
                     }`}
               </h2>
-              {result.reason && <p style={{ margin: 0 }}>{result.reason}</p>}
+              {result.reason && <p style={{ margin: 0, color: 'var(--muted)' }}>{result.reason}</p>}
               {result.scores && (
                 <div className="table-wrap">
                   <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Hạng</th>
+                        <th>Người chơi</th>
+                        <th className="num">Điểm</th>
+                      </tr>
+                    </thead>
                     <tbody>
-                      {snapshot.players.map((p) => (
-                        <tr key={p.id}>
-                          <td>{p.name}</td>
-                          <td className="num">{result.scores?.[p.id] ?? 0} điểm</td>
-                        </tr>
-                      ))}
+                      {rankedPlayers.map((p, rank) => {
+                        const isWinner = result.winnerIds.includes(p.id);
+                        return (
+                          <tr key={p.id}>
+                            <td className="osd">#{rank + 1}</td>
+                            <td>
+                              {isWinner ? '★ ' : ''}
+                              <strong>{p.name}</strong>
+                            </td>
+                            <td className="num game-num">{result.scores?.[p.id] ?? 0}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               )}
-              <div className="row">
+              <div className="row" style={{ justifyContent: 'flex-end', paddingTop: 'var(--s2)', borderTop: 'var(--line) solid var(--border)' }}>
                 {isHost && (
                   <>
                     <button type="button" className="btn btn--primary" onClick={() => void transport.requestRematch()}>
@@ -312,7 +392,8 @@ export function TabletopShell({
             onClick={() => setChatOpen(true)}
             aria-label="Mở trò chuyện"
           >
-            Chat{unreadChat > 0 ? ` (${unreadChat})` : ''}
+            Chat
+            {unreadChat > 0 && <span className="dock-unread-badge">{unreadChat}</span>}
           </button>
         </div>
 
@@ -338,13 +419,14 @@ export function TabletopShell({
           <button
             type="button"
             className="btn"
+            aria-pressed={fxOn}
             onClick={() => {
               const next = !fxOn;
               setFxOn(next);
               setFxEnabled(next);
             }}
           >
-            FX
+            FX:{fxOn ? 'ON' : 'OFF'}
           </button>
         </div>
       </footer>
@@ -366,6 +448,7 @@ export function TabletopShell({
                   key={emoji}
                   type="button"
                   className="btn"
+                  aria-label={`Thả cảm xúc ${emoji}`}
                   onClick={() => void transport.sendReaction(emoji)}
                 >
                   {emoji}
@@ -375,6 +458,11 @@ export function TabletopShell({
 
             <div className="room-chat">
               <div className="room-chat__log" aria-live="polite">
+                {snapshot.chat.length === 0 && (
+                  <span className="osd" style={{ fontSize: '0.9rem' }}>
+                    Chưa có tin nhắn. Nhắn chào hoặc thả cảm xúc nhanh!
+                  </span>
+                )}
                 {snapshot.chat.map((msg) => (
                   <div key={msg.id}>
                     {msg.kind === 'system' ? (
@@ -389,11 +477,11 @@ export function TabletopShell({
                   </div>
                 ))}
               </div>
-              <form onSubmit={handleSendChat} className="row">
+              <form onSubmit={handleSendChat} className="row" style={{ flexWrap: 'nowrap' }}>
                 <input
                   className="input"
-                  style={{ flex: 1 }}
-                  placeholder="Nhắn tin (hỗ trợ emoji)..."
+                  style={{ flex: 1, minWidth: 0 }}
+                  placeholder="Nhắn tin..."
                   aria-label="Nội dung tin nhắn"
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
@@ -417,10 +505,19 @@ export function TabletopShell({
                 Đóng
               </button>
             </div>
+            <div className="game-tile__cover" style={{ maxHeight: 120 }}>
+              <Cover gameId={plugin.id} title={plugin.name} />
+            </div>
             <p style={{ margin: 0 }}>{plugin.shortDescription}</p>
-            <span className="osd">
-              {plugin.minPlayers}–{plugin.maxPlayers} người · Nhóm {plugin.primitiveGroup}
-            </span>
+            <div className="row" style={{ gap: 'var(--s2)' }}>
+              <span className="tag">
+                {plugin.minPlayers === plugin.maxPlayers
+                  ? `${plugin.minPlayers} người`
+                  : `${plugin.minPlayers}–${plugin.maxPlayers} người`}
+              </span>
+              <span className="tag">{plugin.hasHiddenInfo ? 'Thông tin ẩn' : 'Thông tin mở'}</span>
+              <span className="tag">{plugin.primitiveGroup}</span>
+            </div>
           </div>
         </div>
       )}

@@ -1,5 +1,5 @@
-import { Suspense, useEffect, useState } from 'react';
-import { FULL_GAME_CATALOG, getGamePlugin, type GameCategory, type GamePlugin } from '@boardgames/game-core';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { FULL_GAME_CATALOG, getGamePlugin, type GamePlugin } from '@boardgames/game-core';
 import type { CreateRoomOptions, GameSessionTransport, PresenceSummary } from '@boardgames/protocol';
 import { AppShell, type NavRoute } from './components/AppShell';
 import { CreateRoomDialog } from './components/CreateRoomDialog';
@@ -24,6 +24,26 @@ import {
 import { synthKit } from './services/synthKit';
 import { getGameSkin } from './skins/registry';
 
+type LobbyGroup = 'all' | 'board' | 'card' | 'party' | 'sport';
+
+const SPORT_IDS = new Set(['bowling', 'bi-a']);
+const PARTY_IDS = new Set(['ma-soi', 'noi-tu', 'gian-diep', 'ho-so-mat', 've-doan']);
+
+function getLobbyGroup(gameId: string, category: string): Exclude<LobbyGroup, 'all'> {
+  if (SPORT_IDS.has(gameId)) return 'sport';
+  if (PARTY_IDS.has(gameId)) return 'party';
+  if (category === 'card') return 'card';
+  return 'board';
+}
+
+function normalizeSearch(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd');
+}
+
 export function App() {
   const [route, setRoute] = useState<NavRoute>('lobby');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => getStoredTheme());
@@ -35,7 +55,8 @@ export function App() {
   const [lanIps, setLanIps] = useState<string[]>([]);
   const [presence, setPresence] = useState<PresenceSummary>({ total: 0, idle: 0, playing: 0, rooms: [] });
 
-  const [categoryTab, setCategoryTab] = useState<'all' | GameCategory>('all');
+  const [categoryTab, setCategoryTab] = useState<LobbyGroup>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [roomStatusTab, setRoomStatusTab] = useState<'waiting' | 'playing'>('waiting');
   const [roomGameFilter, setRoomGameFilter] = useState<string>('all');
   const [roomCodeInput, setRoomCodeInput] = useState('');
@@ -140,6 +161,14 @@ export function App() {
     });
   }, [snapshot?.status]);
 
+  const groupCounts = useMemo(() => {
+    const counts = { all: FULL_GAME_CATALOG.length, board: 0, card: 0, party: 0, sport: 0 };
+    for (const g of FULL_GAME_CATALOG) {
+      counts[getLobbyGroup(g.id, g.category)] += 1;
+    }
+    return counts;
+  }, []);
+
   const handleCreateRoom = async (options: CreateRoomOptions) => {
     setLobbyError(null);
     setSelectedPlugin(null);
@@ -157,11 +186,16 @@ export function App() {
 
   const handleJoinByCode = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!roomCodeInput.trim()) return;
+    const cleaned = roomCodeInput.trim().toUpperCase();
+    if (!cleaned) return;
+    if (!serverReachable) {
+      setLobbyError('Đang ở chế độ Offline. Kết nối máy chủ để vào phòng bằng mã.');
+      return;
+    }
     setLobbyError(null);
     try {
       const t = await ColyseusTransport.joinRoom({
-        code: roomCodeInput.trim().toUpperCase(),
+        code: cleaned,
         playerId: profile.id,
         playerName: profile.name,
         avatarSeed: profile.avatarSeed,
@@ -252,17 +286,20 @@ export function App() {
         {snapshot.gameState !== null && (
           needsPassVeil ? (
             <div className="pass-veil">
-              <span className="osd">Chế độ chuyền máy</span>
-              <h3>
+              <span className="osd rec">Chế độ chuyền máy · Bảo mật thông tin</span>
+              <h3 style={{ margin: 0 }}>
                 Chuyền thiết bị cho{' '}
                 {snapshot.players.find((p) => p.id === activeViewerId)?.name ?? 'người chơi tiếp theo'}
               </h3>
+              <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--muted)' }}>
+                Đảm bảo những người khác không nhìn vào màn hình trước khi mở bài.
+              </p>
               <button
                 type="button"
                 className="btn btn--primary"
                 onClick={() => setPassVeilDismissedFor(veilKey)}
               >
-                Tôi đã cầm máy · Hiện bài
+                Tôi đã cầm máy · Hiện bàn
               </button>
             </div>
           ) : (
@@ -289,16 +326,25 @@ export function App() {
   }
 
   const renderLobby = () => {
-    const filteredGames =
-      categoryTab === 'all'
-        ? FULL_GAME_CATALOG
-        : FULL_GAME_CATALOG.filter((g) => g.category === categoryTab);
+    const q = normalizeSearch(searchQuery.trim());
+    const filteredGames = FULL_GAME_CATALOG.filter((g) => {
+      const groupMatch = categoryTab === 'all' || getLobbyGroup(g.id, g.category) === categoryTab;
+      if (!groupMatch) return false;
+      if (!q) return true;
+      return (
+        normalizeSearch(g.name).includes(q) ||
+        normalizeSearch(g.shortDescription).includes(q) ||
+        g.id.includes(q)
+      );
+    });
 
     const visibleRooms = presence.rooms.filter((r) => {
       const statusOk = roomStatusTab === 'waiting' ? r.status === 'waiting' : r.status === 'playing';
       const gameOk = roomGameFilter === 'all' || r.gameId === roomGameFilter;
       return statusOk && gameOk;
     });
+
+    const currentPort = window.location.port ? `:${window.location.port}` : '';
 
     return (
       <div className="stack">
@@ -312,26 +358,24 @@ export function App() {
             <h2 style={{ marginBottom: 0 }}>Đấu trí cùng bạn bè</h2>
           </div>
 
-          {serverReachable && (
-            <form onSubmit={handleJoinByCode} className="lobby-join-form">
-              <input
-                className="input"
-                placeholder="MÃ PHÒNG"
-                aria-label="Nhập mã phòng 6 ký tự"
-                value={roomCodeInput}
-                onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                maxLength={6}
-              />
-              <button type="submit" className="btn btn--primary">
-                Vào
-              </button>
-            </form>
-          )}
+          <form onSubmit={handleJoinByCode} className="lobby-join-form" aria-label="Vào phòng bằng mã">
+            <input
+              className="input"
+              placeholder="MÃ 6 KÝ TỰ"
+              aria-label="Nhập mã phòng 6 ký tự"
+              value={roomCodeInput}
+              onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+              maxLength={6}
+            />
+            <button type="submit" className="btn btn--primary" disabled={!roomCodeInput.trim()}>
+              Vào
+            </button>
+          </form>
         </div>
 
         {lanIps.length > 0 && (
           <div className="notice notice--ok">
-            Mạng LAN cho điện thoại cùng Wi-Fi: <code>http://{lanIps[0]}:5173</code>
+            Mạng LAN cho điện thoại cùng Wi-Fi: <code>http://{lanIps[0]}{currentPort}</code>
           </div>
         )}
 
@@ -343,13 +387,40 @@ export function App() {
 
         <div className={serverReachable ? 'lobby-panels' : 'stack'}>
           <section className="stack" aria-label="Tất cả trò chơi">
-            <div className="tabs" role="tablist">
+            <div className="lobby-toolbar">
+              <div className="lobby-search">
+                <input
+                  type="search"
+                  className="input"
+                  placeholder="Tìm nhanh trong 25 trò chơi..."
+                  aria-label="Tìm nhanh 25 trò chơi"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="lobby-search__clear"
+                    aria-label="Xóa từ khóa tìm kiếm"
+                    onClick={() => setSearchQuery('')}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+              <span className="osd">
+                Hiển thị {filteredGames.length}/{FULL_GAME_CATALOG.length} trò chơi
+              </span>
+            </div>
+
+            <div className="lobby-tabs-scroll" role="tablist" aria-label="Nhóm trò chơi">
               {(
                 [
-                  ['all', `Tất cả (${FULL_GAME_CATALOG.length})`],
-                  ['board', 'Board game'],
-                  ['card', 'Bài'],
-                  ['other', 'Khác'],
+                  ['all', `Tất cả (${groupCounts.all})`],
+                  ['board', `Bàn cờ (${groupCounts.board})`],
+                  ['card', `Bài (${groupCounts.card})`],
+                  ['party', `Đảng phái & Trí tuệ (${groupCounts.party})`],
+                  ['sport', `Thể thao (${groupCounts.sport})`],
                 ] as const
               ).map(([id, label]) => (
                 <button
@@ -365,44 +436,66 @@ export function App() {
               ))}
             </div>
 
-            <div className="game-tile-grid">
-              {filteredGames.map((game) => {
-                const plugin = getGamePlugin(game.id);
-                const Cover = getGameSkin(game.id).Cover;
-                return (
-                  <button
-                    key={game.id}
-                    type="button"
-                    className="game-tile"
-                    disabled={!plugin}
-                    onClick={() => plugin && setSelectedPlugin(plugin)}
-                  >
-                    <div className="game-tile__cover">
-                      <Cover gameId={game.id} title={game.name} />
-                    </div>
-                    <div className="stack" style={{ gap: 4 }}>
-                      <div className="row" style={{ justifyContent: 'space-between', gap: 4 }}>
-                        <span className="osd" style={{ fontSize: '0.85rem' }}>
-                          {game.minPlayers === game.maxPlayers
-                            ? `${game.minPlayers} người`
-                            : `${game.minPlayers}–${game.maxPlayers} người`}
-                        </span>
-                        {game.implemented ? (
-                          <span className="tag tag--ok" style={{ fontSize: '0.78rem' }}>
-                            Sẵn sàng
-                          </span>
-                        ) : (
-                          <span className="tag" style={{ fontSize: '0.78rem' }}>
-                            Sắp có
-                          </span>
-                        )}
+            {filteredGames.length === 0 ? (
+              <div className="empty">
+                <span className="osd">Không tìm thấy trò chơi</span>
+                <p>Thử xóa bộ lọc hoặc nhập tên trò chơi khác.</p>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setCategoryTab('all');
+                  }}
+                >
+                  Hiện tất cả 25 game
+                </button>
+              </div>
+            ) : (
+              <div className="game-tile-grid">
+                {filteredGames.map((game) => {
+                  const plugin = getGamePlugin(game.id);
+                  const Cover = getGameSkin(game.id).Cover;
+                  return (
+                    <button
+                      key={game.id}
+                      type="button"
+                      className="game-tile"
+                      disabled={!plugin}
+                      onClick={() => plugin && setSelectedPlugin(plugin)}
+                    >
+                      <div className="game-tile__cover">
+                        <Cover gameId={game.id} title={game.name} />
+                        {game.badge && <span className="game-tile__badge">{game.badge}</span>}
                       </div>
-                      <span className="game-tile__title">{game.name}</span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+
+                      <div className="game-tile__meta">
+                        <div className="game-tile__head">
+                          <span className="osd" style={{ fontSize: '0.88rem' }}>
+                            {game.minPlayers === game.maxPlayers
+                              ? `${game.minPlayers} người`
+                              : `${game.minPlayers}–${game.maxPlayers} người`}
+                          </span>
+                          <span className="osd" style={{ fontSize: '0.8rem' }}>
+                            {plugin?.hasHiddenInfo ? 'ẨN' : 'MỞ'}
+                          </span>
+                        </div>
+                        <span className="game-tile__title">{game.name}</span>
+                        <span className="game-tile__desc">{game.shortDescription}</span>
+                        <div className="game-tile__modes">
+                          <span className={`mode-chip ${serverReachable ? 'mode-chip--ok' : ''}`}>
+                            Online
+                          </span>
+                          {plugin?.supportsOfflineBot && <span className="mode-chip">Bot</span>}
+                          {plugin?.supportsPassAndPlay && <span className="mode-chip">Chuyền máy</span>}
+                          {plugin?.supportsSolo && <span className="mode-chip">Solo</span>}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           {serverReachable && (
@@ -412,7 +505,7 @@ export function App() {
                 <select
                   aria-label="Lọc theo game"
                   className="input"
-                  style={{ width: 'auto', minHeight: 36, padding: '2px 8px', fontSize: 'var(--text-xs)' }}
+                  style={{ width: 'auto', minHeight: 38, padding: '2px 8px', fontSize: 'var(--text-xs)' }}
                   value={roomGameFilter}
                   onChange={(e) => setRoomGameFilter(e.target.value)}
                 >
@@ -482,15 +575,29 @@ export function App() {
 
   const renderGuides = () => (
     <div className="stack">
-      <h2>Luật chơi</h2>
+      <h2>Luật chơi · 25 trò chơi</h2>
       <div className="grid">
-        {FULL_GAME_CATALOG.map((g) => (
-          <article key={g.id} className="card">
-            <span className="osd">{g.primitiveGroup}</span>
-            <h3>{g.name}</h3>
-            <p>{g.shortDescription}</p>
-          </article>
-        ))}
+        {FULL_GAME_CATALOG.map((g) => {
+          const Cover = getGameSkin(g.id).Cover;
+          const plugin = getGamePlugin(g.id);
+          return (
+            <article key={g.id} className="card">
+              <div className="game-tile__cover">
+                <Cover gameId={g.id} title={g.name} />
+              </div>
+              <span className="osd">
+                {g.minPlayers === g.maxPlayers ? `${g.minPlayers} người` : `${g.minPlayers}–${g.maxPlayers} người`} · {g.primitiveGroup}
+              </span>
+              <h3>{g.name}</h3>
+              <p>{g.shortDescription}</p>
+              {plugin && (
+                <button type="button" className="btn" onClick={() => setSelectedPlugin(plugin)}>
+                  Chơi ngay
+                </button>
+              )}
+            </article>
+          );
+        })}
       </div>
     </div>
   );
@@ -528,7 +635,7 @@ export function App() {
                       {h.outcome === 'win' ? 'Thắng' : h.outcome === 'loss' ? 'Thua' : 'Hòa'}
                     </span>
                   </td>
-                  <td className="num">{new Date(h.playedAt).toLocaleString('vi-VN')}</td>
+                  <td className="num game-num">{new Date(h.playedAt).toLocaleString('vi-VN')}</td>
                 </tr>
               ))}
             </tbody>

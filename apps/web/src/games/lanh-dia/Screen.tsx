@@ -3,26 +3,81 @@ import { getValidTilePlacements, rotateEdges, type EdgeType, type LanhDiaMove, t
 import { TabletopFrame } from '../../components/tabletop/TabletopFrame';
 import type { GameScreenProps } from '../caro/Screen';
 
-const EDGE_COLOR: Record<EdgeType, string> = {
-  city: 'var(--team-1)',
-  road: 'var(--text)',
-  field: 'var(--team-4)',
-};
+function CarcassonneTileSvg({
+  edges,
+  monastery,
+  shield,
+  size = 60,
+  ownerTeam,
+}: {
+  edges: [EdgeType, EdgeType, EdgeType, EdgeType];
+  monastery: boolean;
+  shield?: boolean;
+  size?: number;
+  ownerTeam?: number;
+}) {
+  const s = 60;
+  const h = 30;
+  const roadDirs = [
+    edges[0] === 'road' ? [h, 0] : null,
+    edges[1] === 'road' ? [s, h] : null,
+    edges[2] === 'road' ? [h, s] : null,
+    edges[3] === 'road' ? [0, h] : null,
+  ].filter(Boolean) as [number, number][];
 
-function TilePreviewSvg({ edges, monastery, shield, size = 56 }: { edges: [EdgeType, EdgeType, EdgeType, EdgeType]; monastery: boolean; shield?: boolean; size?: number }) {
-  const half = size / 2;
+  const cityWedges: string[] = [];
+  if (edges[0] === 'city') cityWedges.push(`M0,0 L${s},0 Q${h},22 0,0 Z`);
+  if (edges[1] === 'city') cityWedges.push(`M${s},0 L${s},${s} Q38,${h} ${s},0 Z`);
+  if (edges[2] === 'city') cityWedges.push(`M0,${s} L${s},${s} Q${h},38 0,${s} Z`);
+  if (edges[3] === 'city') cityWedges.push(`M0,0 L0,${s} Q22,${h} 0,0 Z`);
+
+  const teamColor = ownerTeam ? `var(--team-${((ownerTeam - 1) % 4) + 1})` : 'var(--rec)';
+
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ border: 'var(--line) solid var(--border-strong)', background: 'var(--bg)', flexShrink: 0 }}>
-      <polygon points={`0,0 ${size},0 ${half},${half}`} fill={EDGE_COLOR[edges[0]]} opacity="0.28" />
-      <polygon points={`${size},0 ${size},${size} ${half},${half}`} fill={EDGE_COLOR[edges[1]]} opacity="0.28" />
-      <polygon points={`0,${size} ${size},${size} ${half},${half}`} fill={EDGE_COLOR[edges[2]]} opacity="0.28" />
-      <polygon points={`0,0 0,${size} ${half},${half}`} fill={EDGE_COLOR[edges[3]]} opacity="0.28" />
-      {monastery && <circle cx={half} cy={half} r={size * 0.16} fill="var(--rec)" />}
-      {shield && <rect x={half - 4} y={half - 4} width={8} height={8} fill="var(--team-2)" />}
-      <text x={half} y={11} textAnchor="middle" fontSize="9" fill="currentColor">{edges[0][0].toUpperCase()}</text>
-      <text x={size - 7} y={half + 3} textAnchor="middle" fontSize="9" fill="currentColor">{edges[1][0].toUpperCase()}</text>
-      <text x={half} y={size - 4} textAnchor="middle" fontSize="9" fill="currentColor">{edges[2][0].toUpperCase()}</text>
-      <text x={7} y={half + 3} textAnchor="middle" fontSize="9" fill="currentColor">{edges[3][0].toUpperCase()}</text>
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${s} ${s}`}
+      style={{ border: 'var(--line) solid var(--border-strong)', background: 'var(--surface)', flexShrink: 0, display: 'block' }}
+      aria-hidden="true"
+    >
+      {/* Subtle field base */}
+      <rect x="0" y="0" width={s} height={s} fill="var(--team-4)" opacity="0.1" />
+
+      {/* City wedges */}
+      {cityWedges.map((d, i) => (
+        <path key={i} d={d} fill="var(--team-3)" opacity="0.45" stroke="var(--team-3)" strokeWidth="1.4" />
+      ))}
+
+      {/* Roads connecting to center */}
+      {roadDirs.map(([rx, ry], i) => (
+        <g key={i}>
+          <line x1={h} y1={h} x2={rx} y2={ry} stroke="var(--bg)" strokeWidth="6" />
+          <line x1={h} y1={h} x2={rx} y2={ry} stroke="var(--text)" strokeWidth="1.5" strokeDasharray="3 2" />
+        </g>
+      ))}
+
+      {/* Monastery */}
+      {monastery && (
+        <g>
+          <rect x={h - 9} y={h - 9} width="18" height="18" fill="var(--bg)" stroke="var(--rec)" strokeWidth="1.4" />
+          <path d={`M${h} ${h - 6} V${h + 6} M${h - 6} ${h} H${h + 6}`} stroke="var(--rec)" strokeWidth="1.6" />
+        </g>
+      )}
+
+      {/* Shield crest */}
+      {shield && (
+        <polygon points="10,6 18,6 18,13 14,17 10,13" fill="var(--team-2)" stroke="var(--bg)" strokeWidth="1" />
+      )}
+
+      {/* Meeple owner marker */}
+      {ownerTeam && (
+        <g transform="translate(42, 41)">
+          <rect x="-1" y="-1" width="16" height="16" fill="var(--bg)" stroke={teamColor} strokeWidth="1.2" />
+          <circle cx="7" cy="4" r="2.2" fill={teamColor} />
+          <path d="M3 13 L5 7 H9 L11 13 Z" fill={teamColor} />
+        </g>
+      )}
     </svg>
   );
 }
@@ -46,22 +101,25 @@ export function LanhDiaScreen({ state, players, viewerId, isMyTurn, onMove }: Ga
   const cols = maxX - minX + 1;
   const tileMap = new Map(state.tiles.map((t) => [`${t.x},${t.y}`, t]));
   const slotSet = new Set(validSlots.map((v) => `${v.x},${v.y}`));
+  const playerTeamIndex = (pid?: string | null) => (pid ? players.findIndex((p) => p.id === pid) + 1 : 0);
 
   return (
     <TabletopFrame
       top={
-        <div className="row" style={{ justifyContent: 'center', width: '100%' }}>
-          {players.map((p) => (
-            <span key={p.id} className="tag">
-              {p.name}: {state.scores[p.id] ?? 0}đ ({state.meeplesLeft[p.id] ?? 0} dân)
-            </span>
-          ))}
-          <span className="tag">Còn {state.deck.length} thẻ</span>
-        </div>
+        <>
+          <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+            {players.map((p, idx) => (
+              <span key={p.id} className={`tag team-${(idx % 4) + 1} game-num`}>
+                {p.name}: {state.scores[p.id] ?? 0}đ ({state.meeplesLeft[p.id] ?? 0} dân)
+              </span>
+            ))}
+          </div>
+          <span className="tag game-num">Còn {state.deck.length} thẻ</span>
+        </>
       }
       stage={
         <div style={{ overflow: 'auto', width: '100%', height: '100%', display: 'grid', placeItems: 'center', padding: 4 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, 56px)`, gridAutoRows: '56px', gap: 2 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, 60px)`, gridAutoRows: '60px', gap: 2 }}>
             {Array.from({ length: maxY - minY + 1 }, (_, iy) =>
               Array.from({ length: cols }, (__, ix) => {
                 const x = minX + ix;
@@ -71,16 +129,14 @@ export function LanhDiaScreen({ state, players, viewerId, isMyTurn, onMove }: Ga
 
                 if (placed) {
                   return (
-                    <div key={`${x},${y}`} style={{ position: 'relative', width: 56, height: 56 }}>
-                      <TilePreviewSvg edges={placed.edges} monastery={placed.monastery} shield={placed.shield} size={56} />
-                      {placed.ownerId && (
-                        <span
-                          className="tag tag--ok"
-                          style={{ position: 'absolute', bottom: 2, right: 2, padding: '0 3px', fontSize: '0.65rem', background: 'var(--bg)' }}
-                        >
-                          M
-                        </span>
-                      )}
+                    <div key={`${x},${y}`} style={{ position: 'relative', width: 60, height: 60 }}>
+                      <CarcassonneTileSvg
+                        edges={placed.edges}
+                        monastery={placed.monastery}
+                        shield={placed.shield}
+                        ownerTeam={playerTeamIndex(placed.ownerId)}
+                        size={60}
+                      />
                     </div>
                   );
                 }
@@ -93,22 +149,24 @@ export function LanhDiaScreen({ state, players, viewerId, isMyTurn, onMove }: Ga
                       aria-label={`Đặt thẻ tại ${x},${y}`}
                       onClick={() => onMove({ x, y, rotation, placeMeeple: meeple })}
                       style={{
-                        width: 56,
-                        height: 56,
+                        width: 60,
+                        height: 60,
                         border: 'none',
+                        borderRadius: 0,
                         boxShadow: 'inset 0 0 0 2px var(--rec)',
-                        background: 'var(--surface)',
+                        background: 'color-mix(in srgb, var(--rec) 10%, var(--surface))',
                         color: 'var(--rec)',
                         fontFamily: 'var(--font-osd)',
+                        fontSize: '1.05rem',
                         cursor: 'pointer',
                       }}
                     >
-                      ĐẶT
+                      + ĐẶT
                     </button>
                   );
                 }
 
-                return <div key={`${x},${y}`} style={{ width: 56, height: 56 }} />;
+                return <div key={`${x},${y}`} style={{ width: 60, height: 60 }} />;
               }),
             )}
           </div>
@@ -117,10 +175,10 @@ export function LanhDiaScreen({ state, players, viewerId, isMyTurn, onMove }: Ga
       dockHeight={96}
       dock={
         <div className="stack" style={{ gap: 'var(--s1)', alignItems: 'center', width: '100%' }}>
-          <span className="osd">{state.lastActionText}</span>
+          <span className="osd" style={{ fontSize: '0.95rem' }}>{state.lastActionText}</span>
           {state.currentTile && (
-            <div className="board-action-bar" style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
-              <TilePreviewSvg
+            <div className="board-action-bar">
+              <CarcassonneTileSvg
                 edges={rotateEdges(state.currentTile.edges, rotation)}
                 monastery={state.currentTile.monastery}
                 shield={state.currentTile.shield}

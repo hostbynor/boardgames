@@ -3,11 +3,15 @@ import { getLegalChessMoves, type ChessMove, type ChessPieceType, type ChessStat
 import { BoardViewport } from '../../components/tabletop/BoardViewport';
 import { LockedGridBoard, type LockedGridCell } from '../../components/tabletop/LockedGridBoard';
 import { TabletopFrame } from '../../components/tabletop/TabletopFrame';
+import { ChessPieceSvg, type ChessPieceCode } from '../../skins/pieces.art';
 import type { GameScreenProps } from '../caro/Screen';
 
-const GLYPH: Record<string, string> = {
-  wK: '♔', wQ: '♕', wR: '♖', wB: '♗', wN: '♘', wP: '♙',
-  bK: '♚', bQ: '♛', bR: '♜', bB: '♝', bN: '♞', bP: '♟',
+const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+const PROMO_NAMES: Record<'Q' | 'R' | 'B' | 'N', string> = {
+  Q: 'Hậu',
+  R: 'Xe',
+  B: 'Tượng',
+  N: 'Mã',
 };
 
 export function CoVuaScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameScreenProps<ChessState, ChessMove>) {
@@ -50,41 +54,78 @@ export function CoVuaScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameScr
   const cols = flip ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
 
   const cells: LockedGridCell[] = [];
-  for (const r of rows) {
-    for (const c of cols) {
+  for (let ri = 0; ri < rows.length; ri++) {
+    const r = rows[ri];
+    for (let ci = 0; ci < cols.length; ci++) {
+      const c = cols[ci];
       const p = state.board[r][c];
       const isDark = (r + c) % 2 === 1;
       const isSel = selected?.[0] === r && selected?.[1] === c;
       const isTarget = targetsForSelected.some((m) => m.toRow === r && m.toCol === c);
+      const isKingInCheck = state.inCheck && p?.type === 'K' && p.color === state.turn;
       const isLast =
         (state.lastMove?.fromRow === r && state.lastMove?.fromCol === c) ||
         (state.lastMove?.toRow === r && state.lastMove?.toCol === c);
 
+      const showRank = ci === 0;
+      const showFile = ri === 7;
+      const coordColor = isDark ? 'var(--muted)' : 'var(--muted)';
+
       cells.push({
         key: `${r}-${c}`,
         ariaLabel: `Ô ${r + 1},${c + 1}`,
-        selected: isSel,
+        selected: isSel || isKingInCheck,
         disabled: !isMyTurn && !p && !isTarget,
         onClick: () => handleSquareClick(r, c),
         style: {
-          background: isLast
-            ? 'color-mix(in srgb, var(--rec) 18%, var(--surface))'
-            : isDark
-              ? 'color-mix(in srgb, var(--text) 16%, var(--bg))'
-              : 'var(--surface)',
+          background: isKingInCheck
+            ? 'color-mix(in srgb, var(--rec) 24%, var(--surface))'
+            : isLast
+              ? 'color-mix(in srgb, var(--warn) 22%, var(--surface))'
+              : isDark
+                ? 'color-mix(in srgb, var(--text) 16%, var(--bg))'
+                : 'var(--surface)',
           color: 'var(--text)',
-          fontSize: 'clamp(1.25rem, 5.2cqi, 2.5rem)',
-          lineHeight: 1,
           cursor: isMyTurn ? 'pointer' : 'default',
         },
         content: (
           <span style={{ position: 'relative', display: 'grid', placeItems: 'center', width: '100%', height: '100%' }}>
-            {p ? GLYPH[`${p.color}${p.type}`] : ''}
+            {showRank && (
+              <span
+                style={{
+                  position: 'absolute',
+                  top: 2,
+                  left: 3,
+                  fontSize: 'clamp(0.55rem, 2cqi, 0.78rem)',
+                  fontFamily: 'var(--font-osd)',
+                  color: coordColor,
+                  lineHeight: 1,
+                }}
+              >
+                {8 - r}
+              </span>
+            )}
+            {showFile && (
+              <span
+                style={{
+                  position: 'absolute',
+                  bottom: 2,
+                  right: 3,
+                  fontSize: 'clamp(0.55rem, 2cqi, 0.78rem)',
+                  fontFamily: 'var(--font-osd)',
+                  color: coordColor,
+                  lineHeight: 1,
+                }}
+              >
+                {FILES[c]}
+              </span>
+            )}
+            {p && <ChessPieceSvg type={p.type as ChessPieceCode} color={p.color} />}
             {isTarget && (
               <span
                 style={{
                   position: 'absolute',
-                  inset: p ? 3 : '34%',
+                  inset: p ? 4 : '36%',
                   borderRadius: '50%',
                   border: p ? '2px solid var(--rec)' : 'none',
                   background: p ? 'transparent' : 'var(--rec)',
@@ -101,10 +142,12 @@ export function CoVuaScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameScr
   return (
     <TabletopFrame
       top={
-        <div className="row" style={{ justifyContent: 'space-between', width: '100%' }}>
-          <span className="osd">{state.lastActionText}</span>
+        <>
+          <span className="osd">
+            {state.turn === 'w' ? 'Lượt Trắng' : 'Lượt Đen'} · {state.lastActionText}
+          </span>
           {state.inCheck && <span className="tag tag--danger">CHIẾU!</span>}
-        </div>
+        </>
       }
       stage={
         <BoardViewport aspectWidth={1} aspectHeight={1} maxWidth={520}>
@@ -112,25 +155,31 @@ export function CoVuaScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameScr
         </BoardViewport>
       }
       dock={
-        <span className="osd">{isMyTurn ? 'Chạm quân để xem nước đi hợp lệ' : 'Chờ đối thủ...'}</span>
+        <span className="osd">
+          {isMyTurn ? 'Chạm quân cờ để xem nước đi hợp lệ' : 'Đang chờ đối thủ...'}
+        </span>
       }
       popover={
         promoPending ? (
-          <div className="board-action-bar" style={{ background: 'var(--bg)', padding: 'var(--s2) var(--s3)', border: 'var(--line) solid var(--border-strong)' }}>
-            <span className="osd">Phong cấp:</span>
-            {(['Q', 'R', 'B', 'N'] as ChessPieceType[]).map((pt) => (
-              <button
-                key={pt}
-                type="button"
-                className="btn btn--primary"
-                onClick={() => {
-                  onMove({ ...promoPending, promoteTo: pt as 'Q' | 'R' | 'B' | 'N' });
-                  setPromoPending(null);
-                }}
-              >
-                {GLYPH[`${state.turn}${pt}`]}
-              </button>
-            ))}
+          <div className="stack" style={{ gap: 'var(--s2)', alignItems: 'center' }}>
+            <span className="osd rec">Chọn quân phong cấp</span>
+            <div className="board-action-bar">
+              {(['Q', 'R', 'B', 'N'] as const).map((pt) => (
+                <button
+                  key={pt}
+                  type="button"
+                  className="btn"
+                  aria-label={`Phong cấp ${PROMO_NAMES[pt]}`}
+                  style={{ width: 54, height: 54, padding: 4 }}
+                  onClick={() => {
+                    onMove({ ...promoPending, promoteTo: pt as ChessPieceType as 'Q' | 'R' | 'B' | 'N' });
+                    setPromoPending(null);
+                  }}
+                >
+                  <ChessPieceSvg type={pt} color={state.turn} />
+                </button>
+              ))}
+            </div>
           </div>
         ) : undefined
       }

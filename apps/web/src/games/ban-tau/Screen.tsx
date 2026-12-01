@@ -13,11 +13,15 @@ export function BanTauScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameSc
   const size = state.config.gridSize;
   const oppId = state.playerIds.find((id) => id !== viewerId)!;
   const myShips = state.ships[viewerId] ?? [];
+  const oppShips = state.ships[oppId] ?? [];
   const myShots = state.shots[viewerId] ?? [];
   const oppShots = state.shots[oppId] ?? [];
 
   const shipAt = (r: number, c: number) =>
     myShips.find((s) => s.cells.some((p) => p.row === r && p.col === c)) ?? null;
+
+  const isOppSunkCell = (r: number, c: number) =>
+    oppShips.some((s) => s.sunk && s.cells.some((p) => p.row === r && p.col === c));
 
   if (state.phase === 'place') {
     const ready = state.readyPlaced[viewerId];
@@ -42,7 +46,7 @@ export function BanTauScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameSc
           style: {
             background: ship ? (isSelShip ? 'var(--rec)' : 'var(--text)') : 'var(--surface)',
             color: ship ? 'var(--bg)' : 'var(--muted)',
-            fontSize: '0.75rem',
+            fontSize: '0.78rem',
             fontFamily: 'var(--font-osd)',
           },
           content: ship ? `${ship.length}` : '',
@@ -52,7 +56,29 @@ export function BanTauScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameSc
 
     return (
       <TabletopFrame
-        top={<span className="osd">{state.lastActionText}</span>}
+        top={
+          <>
+            <span className="osd">Xếp hạm đội · Chọn tàu rồi chạm ô</span>
+            <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
+              {myShips.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`tag ${selectedShipId === s.id ? 'tag--danger' : ''}`}
+                  style={{
+                    cursor: ready ? 'default' : 'pointer',
+                    background: selectedShipId === s.id ? 'var(--bg)' : 'var(--surface)',
+                    minHeight: 32,
+                  }}
+                  disabled={ready}
+                  onClick={() => setSelectedShipId(s.id)}
+                >
+                  #{s.id}·{s.length}ô
+                </button>
+              ))}
+            </div>
+          </>
+        }
         stage={
           <BoardViewport aspectWidth={1} aspectHeight={1} maxWidth={440}>
             <LockedGridBoard rows={size} cols={size} cells={placeCells} ariaLabel="Xếp hạm đội" />
@@ -60,9 +86,9 @@ export function BanTauScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameSc
         }
         dock={
           !ready ? (
-            <div className="row" style={{ justifyContent: 'center', width: '100%' }}>
+            <div className="board-action-bar">
               <button type="button" className="btn" onClick={() => setHorizontal((h) => !h)}>
-                Xoay: {horizontal ? 'Ngang' : 'Dọc'}
+                Xoay: {horizontal ? 'Ngang ↔' : 'Dọc ↕'}
               </button>
               <button type="button" className="btn" onClick={() => onMove({ type: 'randomize_fleet' })}>
                 Ngẫu nhiên
@@ -79,11 +105,13 @@ export function BanTauScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameSc
     );
   }
 
+  const sunkCount = oppShips.filter((s) => s.sunk).length;
   const battleCells: LockedGridCell[] = [];
   for (let r = 0; r < size; r++) {
     for (let c = 0; c < size; c++) {
       const cell = myShots[r]?.[c] ?? 0;
       const isAim = aim?.row === r && aim?.col === c;
+      const sunk = cell === 2 && isOppSunkCell(r, c);
       battleCells.push({
         key: `b-${r}-${c}`,
         ariaLabel: `Bắn ${r + 1},${c + 1}`,
@@ -100,13 +128,19 @@ export function BanTauScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameSc
           }
         },
         style: {
-          background: cell === 2 ? 'var(--rec)' : cell === 1 ? 'var(--bg)' : 'var(--surface)',
-          color: cell === 2 ? '#FFF' : 'var(--muted)',
+          background: sunk
+            ? 'var(--text)'
+            : cell === 2
+              ? 'var(--rec)'
+              : cell === 1
+                ? 'var(--bg)'
+                : 'var(--surface)',
+          color: sunk ? 'var(--bg)' : cell === 2 ? 'var(--nga)' : isAim ? 'var(--rec)' : 'var(--muted)',
           fontFamily: 'var(--font-osd)',
           fontSize: 'clamp(0.85rem, 3.2cqi, 1.25rem)',
           cursor: isMyTurn && cell === 0 ? 'pointer' : 'default',
         },
-        content: cell === 2 ? '✕' : cell === 1 ? '·' : isAim ? '⌖' : '',
+        content: sunk ? '■' : cell === 2 ? '✕' : cell === 1 ? '·' : isAim ? '⌖' : '',
       });
     }
   }
@@ -114,13 +148,14 @@ export function BanTauScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameSc
   return (
     <TabletopFrame
       top={
-        <div className="row" style={{ justifyContent: 'space-between', width: '100%' }}>
+        <>
           <span className="osd">{state.lastActionText}</span>
-          <div className="row">
-            <span className="tag">Trúng địch: {myShots.flat().filter((v) => v === 2).length}</span>
-            <span className="tag tag--danger">Trúng đạn: {oppShots.flat().filter((v) => v === 2).length}</span>
+          <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+            <span className="tag tag--ok game-num">Chìm: {sunkCount}/{oppShips.length}</span>
+            <span className="tag game-num">Trúng: {myShots.flat().filter((v) => v === 2).length}</span>
+            <span className="tag tag--danger game-num">Bị bắn: {oppShots.flat().filter((v) => v === 2).length}</span>
           </div>
-        </div>
+        </>
       }
       stage={
         <BoardViewport aspectWidth={1} aspectHeight={1} maxWidth={440}>
@@ -129,7 +164,7 @@ export function BanTauScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameSc
       }
       dock={
         aim && isMyTurn ? (
-          <div className="row" style={{ justifyContent: 'center', width: '100%' }}>
+          <div className="board-action-bar">
             <button
               type="button"
               className="btn btn--primary"
@@ -139,14 +174,16 @@ export function BanTauScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameSc
                 setAim(null);
               }}
             >
-              Xác nhận bắn ({aim.row + 1},{aim.col + 1})
+              Khai hỏa ({aim.row + 1},{aim.col + 1})
             </button>
             <button type="button" className="btn" onClick={() => setAim(null)}>
               Hủy
             </button>
           </div>
         ) : (
-          <span className="osd">{isMyTurn ? 'Chạm ô để ngắm, chạm lần 2 để khai hỏa' : 'Chờ đối thủ bắn...'}</span>
+          <span className="osd">
+            {isMyTurn ? 'Chạm ô để ngắm, chạm lần 2 để khai hỏa' : 'Chờ đối thủ bắn...'}
+          </span>
         )
       }
     />

@@ -14,6 +14,19 @@ export interface GameScreenProps<TState = unknown, TMove = unknown> {
   onFx?: (text: string, shake?: boolean) => void;
 }
 
+function CaroMark({ kind, won }: { kind: 1 | 2; won: boolean }) {
+  const stroke = won ? 'var(--bg)' : kind === 1 ? 'var(--team-1)' : 'var(--team-2)';
+  return (
+    <svg viewBox="0 0 24 24" width="76%" height="76%" aria-hidden="true">
+      {kind === 1 ? (
+        <path d="M5 5 L19 19 M19 5 L5 19" stroke={stroke} strokeWidth="2.6" strokeLinecap="square" />
+      ) : (
+        <circle cx="12" cy="12" r="7.2" fill="none" stroke={stroke} strokeWidth="2.4" />
+      )}
+    </svg>
+  );
+}
+
 export function CaroScreen({ state, isMyTurn, onMove }: GameScreenProps<CaroState, CaroMove>) {
   const [preview, setPreview] = useState<{ row: number; col: number } | null>(null);
   const [confirmTouch, setConfirmTouch] = useState(true);
@@ -47,10 +60,21 @@ export function CaroScreen({ state, isMyTurn, onMove }: GameScreenProps<CaroStat
         disabled: !isMyTurn || state.swapPhase === 'choose_side' || cell !== 0,
         selected: isPreview,
         highlight: isLast && !won,
-        background: won ? 'var(--text)' : isLast ? 'var(--bg)' : undefined,
+        background: won
+          ? 'var(--text)'
+          : isLast
+            ? 'color-mix(in srgb, var(--ok) 14%, var(--bg))'
+            : undefined,
         color: won ? 'var(--bg)' : cell === 1 ? 'var(--team-1)' : 'var(--team-2)',
         onClick: () => handleCellClick(r, c),
-        content: cell === 1 ? 'X' : cell === 2 ? 'O' : isPreview ? '?' : '',
+        content:
+          cell === 1 || cell === 2 ? (
+            <CaroMark kind={cell} won={won} />
+          ) : isPreview ? (
+            <span style={{ color: 'var(--rec)', fontSize: '0.85em' }}>⌖</span>
+          ) : (
+            ''
+          ),
       };
     }),
   );
@@ -59,13 +83,14 @@ export function CaroScreen({ state, isMyTurn, onMove }: GameScreenProps<CaroStat
     <TabletopFrame
       top={
         <>
-          <span className="osd">
-            Bàn {size}×{size} · Nước {state.moveCount} · {state.lastActionText}
+          <span className="osd game-num">
+            {size}×{size} · Nước {state.moveCount} · {state.lastActionText}
           </span>
-          <label className="row" style={{ fontSize: 'var(--text-xs)', cursor: 'pointer', gap: 6, flexShrink: 0 }}>
+          <label className="row" style={{ fontSize: 'var(--text-xs)', cursor: 'pointer', gap: 6, flexShrink: 0, minHeight: 36 }}>
             <input
               type="checkbox"
               checked={confirmTouch}
+              style={{ width: 16, height: 16, accentColor: 'var(--rec)' }}
               onChange={(e) => {
                 setConfirmTouch(e.target.checked);
                 setPreview(null);
@@ -83,12 +108,20 @@ export function CaroScreen({ state, isMyTurn, onMove }: GameScreenProps<CaroStat
       popover={
         state.swapPhase === 'choose_side' && isMyTurn ? (
           <div className="stack" style={{ gap: 'var(--s2)', alignItems: 'center' }}>
-            <span className="osd rec">Luật swap1 — Chọn bên của bạn</span>
-            <div className="row">
-              <button type="button" className="btn btn--primary" onClick={() => onMove({ type: 'swap_choose', takeSecondPlayer: false })}>
+            <span className="osd rec">Luật swap1 — Chọn quân cầm</span>
+            <div className="row" style={{ justifyContent: 'center' }}>
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => onMove({ type: 'swap_choose', takeSecondPlayer: false })}
+              >
                 Cầm O (đi tiếp)
               </button>
-              <button type="button" className="btn" onClick={() => onMove({ type: 'swap_choose', takeSecondPlayer: true })}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => onMove({ type: 'swap_choose', takeSecondPlayer: true })}
+              >
                 Đổi sang X
               </button>
             </div>
@@ -97,7 +130,7 @@ export function CaroScreen({ state, isMyTurn, onMove }: GameScreenProps<CaroStat
       }
       dock={
         preview && isMyTurn ? (
-          <>
+          <div className="board-action-bar">
             <button
               type="button"
               className="btn btn--primary"
@@ -111,7 +144,7 @@ export function CaroScreen({ state, isMyTurn, onMove }: GameScreenProps<CaroStat
             <button type="button" className="btn" onClick={() => setPreview(null)}>
               Hủy
             </button>
-          </>
+          </div>
         ) : (
           <span className="osd">
             {isMyTurn ? 'Lượt của bạn — chạm ô để đánh' : 'Đang chờ đối thủ...'}

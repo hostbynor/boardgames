@@ -1,35 +1,88 @@
-/* common.skin.css · Lớp mỹ thuật mặc định cho AI Studio chỉnh sửa / mở rộng */
+/* common.skin.css · Hệ thống lá bài, mặt sau & xúc xắc chuẩn Nor Design System */
 
 .skin-card {
   position: relative;
-  min-width: 58px;
-  height: 84px;
-  padding: 6px;
+  min-width: 60px;
+  height: 88px;
+  padding: 5px 6px;
   border: var(--line) solid var(--border-strong);
+  border-radius: 0;
   background: var(--bg);
   color: var(--text);
   display: inline-flex;
   flex-direction: column;
   justify-content: space-between;
-  align-items: center;
+  align-items: stretch;
   font-family: var(--font-osd);
   cursor: pointer;
   flex-shrink: 0;
-  transition: transform var(--t-ui) var(--ease), border-color var(--t-ui) var(--ease);
+  text-align: center;
+  transition: transform var(--t-ui) var(--ease), box-shadow var(--t-cut) var(--ease);
+}
+
+.skin-card--action {
+  background: var(--surface);
+}
+
+.skin-card::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: var(--line) solid var(--border);
+  pointer-events: none;
 }
 
 .skin-card:hover:not(:disabled) {
   transform: translateY(-4px);
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .skin-card--selected {
-  transform: translateY(-6px);
+  transform: translateY(-7px);
   box-shadow: inset 0 0 0 2px var(--rec);
 }
 
+.skin-card--selected:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 2px var(--rec);
+}
+
+.skin-card__corner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 1.05rem;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  width: 100%;
+  z-index: 1;
+}
+
+.skin-card__mini-suit {
+  font-size: 0.9rem;
+}
+
+.skin-card__center {
+  font-size: 1.55rem;
+  line-height: 1;
+  z-index: 1;
+}
+
+.skin-card__footer {
+  font-size: 0.78rem;
+  line-height: 1.05;
+  max-width: 72px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  z-index: 1;
+}
+
 .skin-card--back {
+  align-items: center;
+  justify-content: center;
   background: repeating-linear-gradient(
-    45deg,
+    -45deg,
     var(--surface),
     var(--surface) 4px,
     var(--bg) 4px,
@@ -37,8 +90,19 @@
   );
 }
 
+.skin-card__back-seal {
+  padding: 2px 5px;
+  background: var(--bg);
+  border: var(--line) solid var(--border-strong);
+  font-family: var(--font-osd);
+  font-size: 0.85rem;
+  letter-spacing: 0.1em;
+  color: var(--text);
+  z-index: 1;
+}
+
 .skin-card:disabled {
-  opacity: 0.55;
+  opacity: 0.52;
   cursor: not-allowed;
 }
 
@@ -47,17 +111,19 @@
   align-items: center;
   justify-content: center;
   border: var(--line) solid var(--border-strong);
+  border-radius: 0;
   background: var(--bg);
   color: var(--text);
+  flex-shrink: 0;
 }
 
 .skin-dice--rolling {
-  animation: skin-dice-spin 240ms linear infinite;
+  animation: skin-dice-spin 220ms linear infinite;
 }
 
 @keyframes skin-dice-spin {
   0% { transform: rotate(0deg); }
-  50% { transform: rotate(8deg) scale(1.04); }
+  50% { transform: rotate(6deg); }
   100% { transform: rotate(0deg); }
 }
 

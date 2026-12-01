@@ -1,7 +1,5 @@
-import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
-import path from 'node:path';
 import { Server } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import cors from 'cors';
@@ -65,18 +63,6 @@ app.get('/api/announcement', (_req, res) => {
     message: 'boardgames · Nor: Hỗ trợ chơi Online qua LAN/WebSocket và Offline 100% trên điện thoại & máy tính.',
   });
 });
-
-const staticDir = process.env.STATIC_DIR ? path.resolve(process.env.STATIC_DIR) : '';
-if (staticDir && fs.existsSync(staticDir)) {
-  app.use(express.static(staticDir));
-  app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api/') || req.path.startsWith('/matchmake/')) {
-      next();
-      return;
-    }
-    res.sendFile(path.join(staticDir, 'index.html'));
-  });
-}
 
 const httpServer = http.createServer(app);
 const gameServer = new Server({

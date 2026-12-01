@@ -1,66 +1,34 @@
+import { GAME_COVERS } from './covers.art';
 import type { CardArtProps, DiceArtProps, GameCoverProps } from './types';
 
-export function DefaultGameCover({ gameId }: GameCoverProps) {
+export function DefaultGameCover(props: GameCoverProps) {
+  const Specific = GAME_COVERS[props.gameId];
+  if (Specific) {
+    return <Specific {...props} />;
+  }
   return (
     <svg viewBox="0 0 160 90" width="100%" height="100%" aria-hidden="true">
-      <rect x="0" y="0" width="160" height="90" fill="none" />
-      {gameId === 'caro' || gameId === 'co-vua' || gameId === 'co-tuong' || gameId === 'ban-tau' || gameId === 'lanh-dia' ? (
-        <g stroke="currentColor" strokeWidth="1.2" fill="none" opacity="0.85">
-          <rect x="44" y="13" width="72" height="64" />
-          <line x1="68" y1="13" x2="68" y2="77" />
-          <line x1="92" y1="13" x2="92" y2="77" />
-          <line x1="44" y1="34" x2="116" y2="34" />
-          <line x1="44" y1="56" x2="116" y2="56" />
-          <circle cx="80" cy="45" r="7" stroke="#E5372B" strokeWidth="2" />
-          <path d="M51 20 L61 28 M61 20 L51 28" strokeWidth="2" />
-        </g>
-      ) : gameId === 'uno' || gameId === 'tien-len' || gameId === 'poker' || gameId === 'bai-bip' || gameId === 'meo-no' || gameId === 'loan-trieu' || gameId === 'dao-chinh' || gameId === 'scoundrel' ? (
-        <g stroke="currentColor" strokeWidth="1.3" fill="var(--surface)">
-          <rect x="44" y="18" width="36" height="52" transform="rotate(-8 62 44)" />
-          <rect x="64" y="16" width="36" height="52" />
-          <rect x="84" y="20" width="36" height="52" transform="rotate(8 102 46)" />
-          <circle cx="82" cy="42" r="6" fill="#E5372B" stroke="none" />
-        </g>
-      ) : gameId === 'co-ca-ngua' || gameId === 'co-ty-phu' || gameId === 'khai-hoang' || gameId === 'domino' || gameId === 'o-an-quan' ? (
-        <g stroke="currentColor" strokeWidth="1.4" fill="var(--surface)">
-          <rect x="44" y="26" width="32" height="32" />
-          <rect x="84" y="26" width="32" height="32" />
-          <circle cx="60" cy="42" r="3" fill="currentColor" />
-          <circle cx="94" cy="36" r="2.5" fill="#E5372B" stroke="none" />
-          <circle cx="106" cy="48" r="2.5" fill="#E5372B" stroke="none" />
-        </g>
-      ) : gameId === 'bowling' || gameId === 'bi-a' ? (
-        <g stroke="currentColor" strokeWidth="1.4" fill="none">
-          <line x1="25" y1="68" x2="135" y2="68" />
-          <circle cx="54" cy="52" r="14" fill="#E5372B" stroke="none" />
-          <circle cx="108" cy="56" r="10" />
-          <circle cx="122" cy="38" r="10" />
-        </g>
-      ) : (
-        <g stroke="currentColor" strokeWidth="1.4" fill="none">
-          <rect x="34" y="22" width="92" height="44" />
-          <line x1="46" y1="38" x2="114" y2="38" />
-          <line x1="46" y1="50" x2="94" y2="50" stroke="#E5372B" />
-        </g>
-      )}
+      <rect x="28" y="18" width="104" height="54" fill="var(--surface)" stroke="currentColor" strokeWidth="1.3" />
+      <line x1="44" y1="36" x2="116" y2="36" stroke="currentColor" strokeWidth="1.2" />
+      <line x1="44" y1="50" x2="96" y2="50" stroke="var(--rec)" strokeWidth="1.6" />
     </svg>
   );
 }
 
 const SUIT_META: Record<
   NonNullable<CardArtProps['suit']>,
-  { symbol: string; colorClass: string }
+  { symbol: string; colorClass: string; kind: 'playing' | 'action' }
 > = {
-  spades: { symbol: '♠', colorClass: '' },
-  clubs: { symbol: '♣', colorClass: '' },
-  hearts: { symbol: '♥', colorClass: 'team-1' },
-  diamonds: { symbol: '♦', colorClass: 'team-1' },
-  red: { symbol: '▲', colorClass: 'team-1' },
-  blue: { symbol: '●', colorClass: 'team-2' },
-  yellow: { symbol: '■', colorClass: 'team-3' },
-  green: { symbol: '◆', colorClass: 'team-4' },
-  wild: { symbol: '★', colorClass: '' },
-  special: { symbol: '✦', colorClass: 'team-3' },
+  spades: { symbol: '♠', colorClass: '', kind: 'playing' },
+  clubs: { symbol: '♣', colorClass: '', kind: 'playing' },
+  hearts: { symbol: '♥', colorClass: 'team-1', kind: 'playing' },
+  diamonds: { symbol: '♦', colorClass: 'team-1', kind: 'playing' },
+  red: { symbol: '▲', colorClass: 'team-1', kind: 'action' },
+  blue: { symbol: '●', colorClass: 'team-2', kind: 'action' },
+  yellow: { symbol: '■', colorClass: 'team-3', kind: 'action' },
+  green: { symbol: '◆', colorClass: 'team-4', kind: 'action' },
+  wild: { symbol: '★', colorClass: '', kind: 'action' },
+  special: { symbol: '✦', colorClass: 'team-3', kind: 'action' },
 };
 
 export function DefaultCardArt({
@@ -80,27 +48,37 @@ export function DefaultCardArt({
         disabled
         aria-label="Lá bài úp"
       >
-        <span className="osd" style={{ fontSize: '0.8rem' }}>NOR</span>
+        <span className="skin-card__back-seal">NOR</span>
       </button>
     );
   }
 
   const meta = SUIT_META[suit];
+  const isPlaying = meta.kind === 'playing';
+  const aria = label ?? `${rank} ${meta.symbol}`;
+
   return (
     <button
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`skin-card ${meta.colorClass} ${selected ? 'skin-card--selected' : ''}`}
+      className={`skin-card ${isPlaying ? 'skin-card--playing' : 'skin-card--action'} ${meta.colorClass} ${
+        selected ? 'skin-card--selected' : ''
+      }`}
       aria-pressed={selected}
-      aria-label={label ?? `${rank} ${meta.symbol}`}
+      aria-label={aria}
     >
-      <span style={{ alignSelf: 'flex-start', fontSize: '1.1rem', lineHeight: 1 }}>
-        {rank}
+      <span className="skin-card__corner skin-card__corner--tl">
+        <span>{rank}</span>
+        <span className="skin-card__mini-suit" aria-hidden="true">{meta.symbol}</span>
       </span>
-      <span style={{ fontSize: '1.35rem', lineHeight: 1 }}>{meta.symbol}</span>
-      <span style={{ alignSelf: 'flex-end', fontSize: '0.85rem', lineHeight: 1 }}>
-        {label ?? meta.symbol}
+
+      <span className="skin-card__center" aria-hidden="true">
+        {meta.symbol}
+      </span>
+
+      <span className="skin-card__footer">
+        {label && label !== aria ? label : `${rank}${meta.symbol}`}
       </span>
     </button>
   );
@@ -116,21 +94,28 @@ const PIP_LAYOUT: Record<number, [number, number][]> = {
 };
 
 export function DefaultDiceArt({ value, size = 44, rolling }: DiceArtProps) {
-  const pips = PIP_LAYOUT[value] ?? PIP_LAYOUT[1];
+  const safeVal = Math.min(6, Math.max(1, Math.round(value) || 1));
+  const pips = PIP_LAYOUT[safeVal] ?? PIP_LAYOUT[1];
   return (
     <div
       className={`skin-dice ${rolling ? 'skin-dice--rolling' : ''}`}
       style={{ width: size, height: size }}
-      aria-label={`Xúc xắc ${value}`}
+      aria-label={`Xúc xắc ${safeVal}`}
     >
-      <svg viewBox="0 0 100 100" width={size - 6} height={size - 6} aria-hidden="true">
+      <svg viewBox="0 0 100 100" width={size - 4} height={size - 4} aria-hidden="true">
+        <path
+          d="M8 18 V8 H18 M82 8 H92 V18 M8 82 V92 H18 M82 92 H92 V82"
+          stroke="var(--border-strong)"
+          strokeWidth="3"
+          fill="none"
+        />
         {pips.map(([cx, cy], idx) => (
           <circle
             key={idx}
             cx={cx}
             cy={cy}
-            r={value === 1 ? 12 : 9}
-            fill={value === 1 ? '#E5372B' : 'currentColor'}
+            r={safeVal === 1 ? 13 : 9}
+            fill={safeVal === 1 ? 'var(--rec)' : 'currentColor'}
           />
         ))}
       </svg>
