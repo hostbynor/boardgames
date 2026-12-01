@@ -20,8 +20,11 @@ export function BanTauScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameSc
   const shipAt = (r: number, c: number) =>
     myShips.find((s) => s.cells.some((p) => p.row === r && p.col === c)) ?? null;
 
+  const isShipSunk = (s: (typeof oppShips)[number]) =>
+    s.cells.length > 0 && s.cells.every((p) => myShots[p.row]?.[p.col] === 2);
+
   const isOppSunkCell = (r: number, c: number) =>
-    oppShips.some((s) => s.sunk && s.cells.some((p) => p.row === r && p.col === c));
+    oppShips.some((s) => isShipSunk(s) && s.cells.some((p) => p.row === r && p.col === c));
 
   if (state.phase === 'place') {
     const ready = state.readyPlaced[viewerId];
@@ -105,7 +108,7 @@ export function BanTauScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameSc
     );
   }
 
-  const sunkCount = oppShips.filter((s) => s.sunk).length;
+  const sunkCount = oppShips.filter(isShipSunk).length;
   const battleCells: LockedGridCell[] = [];
   for (let r = 0; r < size; r++) {
     for (let c = 0; c < size; c++) {
