@@ -8,6 +8,7 @@ import { getFxEnabled, setFxEnabled, useBoardFx } from './fx/useBoardFx';
 import { getGameScreen } from './games/registry';
 import { useGameSession } from './hooks/useGameSession';
 import { ColyseusTransport, connectPresence, getServerHttpBase } from './services/ColyseusTransport';
+import { fetchSsoConfig, fetchSsoUser, openSsoPopup, type SsoUser } from './services/auth';
 import { LocalEngineTransport } from './services/LocalEngineTransport';
 import {
   getOrCreateProfile,
@@ -50,6 +51,8 @@ export function App() {
   const [soundOn, setSoundOn] = useState<boolean>(() => getSoundEnabled());
   const [fxOn, setFxOn] = useState<boolean>(() => getFxEnabled());
   const [profile, setProfile] = useState<GuestProfile>(() => getOrCreateProfile());
+  const [ssoMode, setSsoMode] = useState<'oidc' | 'guest'>('guest');
+  const [ssoUser, setSsoUser] = useState<SsoUser | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() => navigator.onLine);
   const [serverReachable, setServerReachable] = useState<boolean>(false);
   const [lanIps, setLanIps] = useState<string[]>([]);
@@ -72,6 +75,35 @@ export function App() {
   useEffect(() => {
     setStoredTheme(theme);
   }, [theme]);
+
+  const refreshSsoState = async () => {
+    const [cfg, user] = await Promise.all([fetchSsoConfig(), fetchSsoUser()]);
+    setSsoMode(cfg.mode);
+    setSsoUser(user);
+    if (user) {
+      setProfile((prev) => ({
+        ...prev,
+        id: user.id,
+        name: user.name,
+        avatarSeed: user.avatarSeed,
+      }));
+    }
+    return { mode: cfg.mode, user };
+  };
+
+  useEffect(() => {
+    void refreshSsoState();
+  }, []);
+
+  const ensureOnlineSso = (onReady: () => void): boolean => {
+    if (ssoMode !== 'oidc' || ssoUser) return true;
+    openSsoPopup(() => {
+      void refreshSsoState().then(({ user }) => {
+        if (user) onReady();
+      });
+    });
+    return false;
+  };
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -170,10 +202,12 @@ export function App() {
   }, []);
 
   const handleCreateRoom = async (options: CreateRoomOptions) => {
+    if (!ensureOnlineSso(() => void handleJoinByCode({ preventDefault: () => {} } as React.FormEvent))) return;
     setLobbyError(null);
     setSelectedPlugin(null);
     try {
       if (options.mode.startsWith('online')) {
+        if (!ensureOnlineSso(() => void handleCreateRoom(options))) return;
         const t = await ColyseusTransport.createRoom(options);
         setTransport(t);
       } else {
@@ -192,6 +226,7 @@ export function App() {
       setLobbyError('Đang ở chế độ Offline. Kết nối máy chủ để vào phòng bằng mã.');
       return;
     }
+    if (!ensureOnlineSso(() => void handleJoinByCode({ preventDefault: () => {} } as React.FormEvent))) return;
     setLobbyError(null);
     try {
       const t = await ColyseusTransport.joinRoom({
@@ -208,6 +243,7 @@ export function App() {
   };
 
   const handleJoinPublicRoom = async (roomId: string) => {
+    if (!ensureOnlineSso(() => void handleJoinByCode({ preventDefault: () => {} } as React.FormEvent))) return;
     setLobbyError(null);
     try {
       const t = await ColyseusTransport.joinRoom({
@@ -709,6 +745,10 @@ export function App() {
       onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
       profile={profile}
       inRoom={false}
+      ssoMode={ssoMode}
+      ssoUser={ssoUser}
+      onLoginSso={() => openSsoPopup(() => void refreshSsoState())}
+      onLogoutSso={() => window.location.assign('/api/auth/oidc/logout')}
     >
       {route === 'lobby'
         ? renderLobby()

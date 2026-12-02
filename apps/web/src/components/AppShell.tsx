@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import type { SsoUser } from '../services/auth';
 import type { GuestProfile } from '../services/storage';
 import { NorLogo, PixelAvatar } from './NorLogo';
 
@@ -13,6 +14,10 @@ interface AppShellProps {
   onToggleTheme: () => void;
   profile: GuestProfile;
   inRoom: boolean;
+  ssoMode?: 'oidc' | 'guest';
+  ssoUser?: SsoUser | null;
+  onLoginSso?: () => void;
+  onLogoutSso?: () => void;
   children: ReactNode;
 }
 
@@ -25,6 +30,10 @@ export function AppShell({
   onToggleTheme,
   profile,
   inRoom,
+  ssoMode = 'guest',
+  ssoUser = null,
+  onLoginSso,
+  onLogoutSso,
   children,
 }: AppShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -66,6 +75,17 @@ export function AppShell({
       </nav>
 
       <div className="stack" style={{ marginTop: 'auto', gap: 'var(--s2)' }}>
+        {ssoMode === 'oidc' && (
+          ssoUser ? (
+            <button type="button" className="btn" onClick={onLogoutSso}>
+              Đăng xuất ({ssoUser.username})
+            </button>
+          ) : (
+            <button type="button" className="btn btn--primary" onClick={onLoginSso}>
+              Đăng nhập HostByNor
+            </button>
+          )
+        )}
         <button type="button" className="btn" onClick={onToggleTheme}>
           Giao diện: {theme === 'light' ? 'Sáng' : 'Tối'}
         </button>

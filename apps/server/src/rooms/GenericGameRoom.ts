@@ -1,6 +1,8 @@
-import { Room, type Client } from '@colyseus/core';
+import { Room, ServerError, type Client } from '@colyseus/core';
+import type { IncomingMessage } from 'node:http';
 import { getGamePlugin, MatchSessionController } from '@boardgames/game-core';
 import type { BotLevel, PlayMode, PlayerSlot, ReactionEvent } from '@boardgames/protocol';
+import { isOidcEnabled, verifySessionFromCookieHeader, type BoardgamesAuthUser } from '../auth.js';
 import { registerRoomSummary, unregisterRoomSummary } from './PresenceRoom.js';
 
 interface JoinOptions {
@@ -98,10 +100,21 @@ export class GenericGameRoom extends Room {
     this.controller.startMatch();
   }
 
-  onJoin(client: Client, options: JoinOptions) {
-    const playerId = options.playerId?.trim() || client.sessionId;
-    const playerName = options.playerName?.trim() || `Khách ${this.controller.players.length + 1}`;
-    const avatarSeed = options.avatarSeed || playerId;
+  onAuth(_client: Client, _options: JoinOptions, context: { headers?: IncomingMessage['headers'] }) {
+    if (!isOidcEnabled()) {
+      return null;
+    }
+    const user = verifySessionFromCookieHeader(context?.headers?.cookie);
+    if (!user) {
+      throw new ServerError(401, 'Vui lòng đăng nhập HostByNor SSO để chơi Online.');
+    }
+    return user;
+  }
+
+  onJoin(client: Client, options: JoinOptions, auth?: BoardgamesAuthUser | null) {
+    const playerId = auth?.id || options.playerId?.trim() || client.sessionId;
+    const playerName = auth?.name || options.playerName?.trim() || `Khách ${this.controller.players.length + 1}`;
+    const avatarSeed = auth?.avatarSeed || options.avatarSeed || playerId;
 
     this.clientPlayerMap.set(client.sessionId, playerId);
 

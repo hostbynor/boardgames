@@ -7,6 +7,7 @@ import { WebSocketTransport } from '@colyseus/ws-transport';
 import cors from 'cors';
 import express from 'express';
 import { FULL_GAME_CATALOG } from '@boardgames/game-core';
+import { createAuthRouter } from './auth.js';
 import { GenericGameRoom } from './rooms/GenericGameRoom.js';
 import { getPresenceSummary, PresenceRoom, resolveRoomIdByCode } from './rooms/PresenceRoom.js';
 
@@ -26,8 +27,9 @@ function getLanAddresses(): string[] {
 }
 
 const app = express();
-app.use(cors());
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
+app.use('/api/auth', createAuthRouter());
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, time: Date.now(), lanIps: getLanAddresses(), port: PORT });
