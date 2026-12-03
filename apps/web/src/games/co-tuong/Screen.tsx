@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { getLegalXiangqiMoves, type CoTuongMove, type CoTuongState } from '@boardgames/game-core';
 import { BoardViewport } from '../../components/tabletop/BoardViewport';
 import { TabletopFrame } from '../../components/tabletop/TabletopFrame';
@@ -21,6 +21,16 @@ const MARK_POINTS: [number, number][] = [
   [6, 0], [6, 2], [6, 4], [6, 6], [6, 8],
 ];
 
+function countXiangqiPieces(board: CoTuongState['board']): number {
+  let n = 0;
+  for (let r = 0; r < board.length; r++) {
+    for (let c = 0; c < board[r].length; c++) {
+      if (board[r][c]) n++;
+    }
+  }
+  return n;
+}
+
 function CrossMark({ r, c }: { r: number; c: number }) {
   const cx = (c + 0.5) * CELL;
   const cy = (r + 0.5) * CELL;
@@ -40,6 +50,21 @@ function CrossMark({ r, c }: { r: number; c: number }) {
 
 export function CoTuongScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameScreenProps<CoTuongState, CoTuongMove>) {
   const [selected, setSelected] = useState<[number, number] | null>(null);
+  const [captureFx, setCaptureFx] = useState<{ row: number; col: number; seq: number } | null>(null);
+
+  const pieceCount = useMemo(() => countXiangqiPieces(state.board), [state.board]);
+  const prevCountRef = useRef(pieceCount);
+  const seqRef = useRef(0);
+  const lastMove = (state as CoTuongState & { lastMove?: CoTuongMove | null }).lastMove;
+
+  useEffect(() => {
+    if (pieceCount < prevCountRef.current && lastMove) {
+      seqRef.current += 1;
+      setCaptureFx({ row: lastMove.toRow, col: lastMove.toCol, seq: seqRef.current });
+      onFx?.('ĂN QUÂN!', true);
+    }
+    prevCountRef.current = pieceCount;
+  }, [pieceCount, lastMove, onFx]);
 
   const flip = state.playerIds.indexOf(viewerId) === 1;
 
@@ -53,7 +78,6 @@ export function CoTuongScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameS
     if (!isMyTurn) return;
     const match = targets.find((m) => m.toRow === r && m.toCol === c);
     if (match) {
-      if (state.board[r][c]) onFx?.('ĂN QUÂN!');
       onMove(match);
       setSelected(null);
       return;
@@ -65,7 +89,6 @@ export function CoTuongScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameS
 
   const displayR = (r: number) => (flip ? 9 - r : r);
   const displayC = (c: number) => (flip ? 8 - c : c);
-  const lastMove = (state as CoTuongState & { lastMove?: CoTuongMove | null }).lastMove;
 
   return (
     <TabletopFrame
@@ -181,7 +204,21 @@ export function CoTuongScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameS
                 );
               })}
 
-            {/* Pieces & hit zones */}
+            {/* Capture shockwave ring */}
+            {captureFx && lastMove && captureFx.row === lastMove.toRow && captureFx.col === lastMove.toCol && (
+              <circle
+                key={`cap-${captureFx.seq}`}
+                className="nor-capture-ring"
+                cx={(displayC(captureFx.col) + 0.5) * CELL}
+                cy={(displayR(captureFx.row) + 0.5) * CELL}
+                r={CELL * 0.48}
+                fill="color-mix(in srgb, var(--rec) 24%, transparent)"
+                stroke="var(--rec)"
+                strokeWidth="3"
+              />
+            )}
+
+            {/* Stationary pieces & hit zones */}
             {state.board.map((rowArr, r) =>
               rowArr.map((p, c) => {
                 const dr = displayR(r);
@@ -191,6 +228,7 @@ export function CoTuongScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameS
                 const isSel = selected?.[0] === r && selected?.[1] === c;
                 const isTarget = targets.some((m) => m.toRow === r && m.toCol === c);
                 const isGeneralCheck = state.inCheck && p?.type === 'G' && p.color === state.turn;
+                const isArrived = lastMove?.toRow === r && lastMove?.toCol === c;
                 const pieceColor = p?.color === 'r' ? 'var(--team-1)' : 'var(--text)';
 
                 return (
@@ -200,8 +238,8 @@ export function CoTuongScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameS
                     style={{ cursor: isMyTurn ? 'pointer' : 'default' }}
                   >
                     <rect x={dc * CELL} y={dr * CELL} width={CELL} height={CELL} fill="transparent" />
-                    {p && (
-                      <>
+                    {p && !isArrived && (
+                      <g>
                         <circle
                           cx={cx}
                           cy={cy}
@@ -230,10 +268,11 @@ export function CoTuongScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameS
                         >
                           {LABEL[`${p.color}${p.type}`]}
                         </text>
-                      </>
+                      </g>
                     )}
                     {isTarget && (
                       <circle
+                        className="nor-pulse"
                         cx={cx}
                         cy={cy}
                         r={p ? CELL * 0.46 : CELL * 0.15}
@@ -246,12 +285,75 @@ export function CoTuongScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameS
                 );
               }),
             )}
+
+            {/* Moving/Arrived piece rendered on top layer so it glides cleanly over other pieces */}
+            {lastMove && (() => {
+              const r = lastMove.toRow;
+              const c = lastMove.toCol;
+              const p = state.board[r]?.[c];
+              if (!p) return null;
+              const dr = displayR(r);
+              const dc = displayC(c);
+              const cx = (dc + 0.5) * CELL;
+              const cy = (dr + 0.5) * CELL;
+              const isSel = selected?.[0] === r && selected?.[1] === c;
+              const isGeneralCheck = state.inCheck && p.type === 'G' && p.color === state.turn;
+              const pieceColor = p.color === 'r' ? 'var(--team-1)' : 'var(--text)';
+              const dx = (displayC(lastMove.fromCol) - dc) * CELL;
+              const dy = (displayR(lastMove.fromRow) - dr) * CELL;
+              const glideStyle = {
+                '--slide-x': `${dx}px`,
+                '--slide-y': `${dy}px`,
+              } as CSSProperties;
+
+              return (
+                <g
+                  key={`arr-${r}-${c}-${lastMove.fromRow}-${lastMove.fromCol}-${pieceCount}`}
+                  className="nor-piece-glide"
+                  style={{ ...glideStyle, cursor: isMyTurn ? 'pointer' : 'default' }}
+                  onClick={() => handlePointClick(r, c)}
+                >
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={CELL * 0.43}
+                    fill={isGeneralCheck ? 'color-mix(in srgb, var(--rec) 18%, var(--bg))' : 'var(--bg)'}
+                    stroke={isSel || isGeneralCheck ? 'var(--rec)' : pieceColor}
+                    strokeWidth={isSel || isGeneralCheck ? 2.4 : 1.6}
+                  />
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={CELL * 0.35}
+                    fill="none"
+                    stroke={pieceColor}
+                    strokeWidth="0.7"
+                    opacity="0.7"
+                  />
+                  <text
+                    x={cx}
+                    y={cy + CELL * 0.16}
+                    textAnchor="middle"
+                    fontSize={CELL * 0.45}
+                    fill={pieceColor}
+                    fontFamily="var(--font-serif)"
+                    fontWeight="500"
+                  >
+                    {LABEL[`${p.color}${p.type}`]}
+                  </text>
+                </g>
+              );
+            })()}
           </svg>
         </BoardViewport>
       }
       dock={
         <span className="osd">
-          {isMyTurn ? 'Chạm quân cờ để xem nước đi hợp lệ' : 'Đang chờ đối thủ...'}
+          {selected && state.board[selected[0]][selected[1]]
+            ? `Đang chọn ${LABEL[`${state.board[selected[0]][selected[1]]!.color}${state.board[selected[0]][selected[1]]!.type}`]} — chạm chấm đỏ để đi`
+            : isMyTurn
+              ? 'Chạm quân cờ để xem nước đi hợp lệ'
+              : 'Đang chờ đối thủ...'}
         </span>
       }
     />

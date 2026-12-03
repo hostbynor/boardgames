@@ -129,7 +129,7 @@ export function LanhDiaScreen({ state, players, viewerId, isMyTurn, onMove }: Ga
 
                 if (placed) {
                   return (
-                    <div key={`${x},${y}`} style={{ position: 'relative', width: 60, height: 60 }}>
+                    <div key={`${x},${y}`} className="nor-piece-enter" style={{ position: 'relative', width: 60, height: 60 }}>
                       <CarcassonneTileSvg
                         edges={placed.edges}
                         monastery={placed.monastery}
@@ -146,6 +146,7 @@ export function LanhDiaScreen({ state, players, viewerId, isMyTurn, onMove }: Ga
                     <button
                       key={`${x},${y}`}
                       type="button"
+                      className="nor-pulse"
                       aria-label={`Đặt thẻ tại ${x},${y}`}
                       onClick={() => onMove({ x, y, rotation, placeMeeple: meeple })}
                       style={{

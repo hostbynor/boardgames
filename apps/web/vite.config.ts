@@ -49,6 +49,15 @@ export default defineConfig({
         target: 'http://localhost:2567',
         changeOrigin: true,
       },
+      '/matchmake': {
+        target: 'http://localhost:2567',
+        changeOrigin: true,
+      },
+      '^/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+\\?.*sessionId=': {
+        target: 'http://localhost:2567',
+        ws: true,
+        changeOrigin: true,
+      },
     },
   },
 });

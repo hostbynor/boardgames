@@ -11,7 +11,8 @@ import { createAuthRouter } from './auth.js';
 import { GenericGameRoom } from './rooms/GenericGameRoom.js';
 import { getPresenceSummary, PresenceRoom, resolveRoomIdByCode } from './rooms/PresenceRoom.js';
 
-const PORT = Number(process.env.PORT ?? 2567);
+const staticDir = process.env.STATIC_DIR ? path.resolve(process.env.STATIC_DIR) : '';
+const PORT = Number(process.env.SERVER_PORT ?? (staticDir ? process.env.PORT : undefined) ?? 2567);
 
 function getLanAddresses(): string[] {
   const nets = os.networkInterfaces();
@@ -68,7 +69,6 @@ app.get('/api/announcement', (_req, res) => {
   });
 });
 
-const staticDir = process.env.STATIC_DIR ? path.resolve(process.env.STATIC_DIR) : '';
 if (staticDir && fs.existsSync(staticDir)) {
   app.use(express.static(staticDir));
   app.get('*', (req, res, next) => {
@@ -88,7 +88,7 @@ const gameServer = new Server({
 gameServer.define('presence', PresenceRoom);
 gameServer.define('game_room', GenericGameRoom);
 
-httpServer.listen(PORT, '0.0.0.0', () => {
+void gameServer.listen(PORT, '0.0.0.0').then(() => {
   const ips = getLanAddresses();
   console.log(`[boardgames/server] listening on http://localhost:${PORT}`);
   for (const ip of ips) {

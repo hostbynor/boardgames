@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { SsoUser } from '../services/auth';
 import type { GuestProfile } from '../services/storage';
+import { NorAudioHud } from './NorAudioHud';
 import { NorLogo, PixelAvatar } from './NorLogo';
 
 export type NavRoute = 'lobby' | 'guides' | 'history' | 'settings';
@@ -163,6 +164,7 @@ export function AppShell({
           </div>
         </div>
       )}
+      {!inRoom && <NorAudioHud variant="floating" />}
     </>
   );
 }

@@ -7,7 +7,7 @@ import type { GameScreenProps } from '../caro/Screen';
 function StoneCluster({ count, hasQuan }: { count: number; hasQuan?: boolean }) {
   const shown = Math.min(count, 12);
   return (
-    <svg viewBox="0 0 60 32" width="100%" height="26" aria-hidden="true">
+    <svg key={`${count}-${hasQuan ? 1 : 0}`} className="nor-piece-enter" viewBox="0 0 60 32" width="100%" height="26" aria-hidden="true">
       {hasQuan && (
         <circle cx="30" cy="14" r="7.5" fill="var(--rec)" stroke="var(--text)" strokeWidth="1" />
       )}

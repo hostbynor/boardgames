@@ -4,58 +4,59 @@ import { TabletopFrame } from '../../components/tabletop/TabletopFrame';
 import { getGameSkin } from '../../skins/registry';
 import type { GameScreenProps } from '../caro/Screen';
 
-// Tọa độ chính xác 56 ô vòng ngoài trên bàn 17x17 (mỗi cạnh 14 bước -> 4 * 14 = 56 ô!)
-function getTrackCoords56(): [number, number][] {
-  const coords: [number, number][] = [];
-  for (let r = 0; r <= 6; r++) coords.push([9, r]); // 7
-  for (let c = 10; c <= 16; c++) coords.push([c, 7]); // 7
-  coords.push([16, 8]); // 1 -> wait: 7+7+1=15; let's build exact 56:
-  return coords;
-}
-void getTrackCoords56;
-
-// Exact 56-cell clockwise perimeter on a 15x15 SVG coordinate system
-const PERIMETER_56: [number, number][] = (() => {
-  const pts: [number, number][] = [];
-  const total = 56;
-  const side = 14;
-  for (let i = 0; i < total; i++) {
-    const leg = Math.floor(i / side);
-    const step = i % side;
-    if (leg === 0) pts.push([1 + step, 0.5]); // Top edge left->right
-    else if (leg === 1) pts.push([14.5, 1 + step]); // Right edge top->bottom
-    else if (leg === 2) pts.push([14 - step, 14.5]); // Bottom edge right->left
-    else pts.push([0.5, 14 - step]); // Left edge bottom->top
-  }
-  return pts;
-})();
-
-const TEAM_COLORS = ['var(--team-1)', 'var(--team-2)', 'var(--team-3)', 'var(--team-4)'];
-const STABLES: [number, number][] = [
-  [2.2, 2.2],
-  [10.8, 2.2],
-  [10.8, 10.8],
-  [2.2, 10.8],
+// Exact 56-cell clockwise cross track on a 15x15 grid (0..14).
+// Each quadrant = 14 cells; index 55/13/27/41 lands directly at each player's home ladder gate!
+const CROSS_TRACK_56: [number, number][] = [
+  // Quadrant 0: Seat 0 start (8,0) -> down -> right -> Seat 1 gate (14,7)
+  [8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5], [8, 6],
+  [9, 6], [10, 6], [11, 6], [12, 6], [13, 6], [14, 6], [14, 7],
+  // Quadrant 1: Seat 1 start (14,8) -> left -> down -> Seat 2 gate (7,14)
+  [14, 8], [13, 8], [12, 8], [11, 8], [10, 8], [9, 8], [8, 8],
+  [8, 9], [8, 10], [8, 11], [8, 12], [8, 13], [8, 14], [7, 14],
+  // Quadrant 2: Seat 2 start (6,14) -> up -> left -> Seat 3 gate (0,7)
+  [6, 14], [6, 13], [6, 12], [6, 11], [6, 10], [6, 9], [6, 8],
+  [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8], [0, 7],
+  // Quadrant 3: Seat 3 start (0,6) -> right -> up -> Seat 0 gate (7,0)
+  [0, 6], [1, 6], [2, 6], [3, 6], [4, 6], [5, 6], [6, 6],
+  [6, 5], [6, 4], [6, 3], [6, 2], [6, 1], [6, 0], [7, 0],
 ];
 
-function horseSvgPos(seatIndex: number, progress: number, horseIdx: number): [number, number] {
+// Home ladders (steps 1..6 -> progress 56..61) for each seat
+const HOME_LADDERS: [number, number][][] = [
+  [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5], [7, 6]], // Seat 0 (top -> center)
+  [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7], [8, 7]], // Seat 1 (right -> center)
+  [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9], [7, 8]], // Seat 2 (bottom -> center)
+  [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7], [6, 7]], // Seat 3 (left -> center)
+];
+
+const STABLE_BOXES: { x: number; y: number; slots: [number, number][] }[] = [
+  { x: 9.5, y: 0.5, slots: [[10.8, 1.8], [13.2, 1.8], [10.8, 4.2], [13.2, 4.2]] }, // Seat 0 top-right
+  { x: 9.5, y: 9.5, slots: [[10.8, 10.8], [13.2, 10.8], [10.8, 13.2], [13.2, 13.2]] }, // Seat 1 bottom-right
+  { x: 0.5, y: 9.5, slots: [[1.8, 10.8], [4.2, 10.8], [1.8, 13.2], [4.2, 13.2]] }, // Seat 2 bottom-left
+  { x: 0.5, y: 0.5, slots: [[1.8, 1.8], [4.2, 1.8], [1.8, 4.2], [4.2, 4.2]] }, // Seat 3 top-left
+];
+
+const TEAM_COLORS = ['var(--team-1)', 'var(--team-2)', 'var(--team-3)', 'var(--team-4)'];
+const TEAM_GLYPHS = ['▲', '●', '■', '◆'];
+const CELL = 24;
+
+function horseCenterPx(seatIndex: number, progress: number, horseIdx: number): [number, number] {
+  const s = seatIndex % 4;
   if (progress < 0) {
-    const [sx, sy] = STABLES[seatIndex % 4];
-    return [sx + (horseIdx % 2) * 1.3 + 0.5, sy + Math.floor(horseIdx / 2) * 1.3 + 0.5];
+    const [sx, sy] = STABLE_BOXES[s].slots[horseIdx % 4];
+    return [sx * CELL, sy * CELL];
   }
   if (progress >= 56) {
-    const step = progress - 56; // 0..5
-    if (seatIndex === 0) return [7.5, 1.5 + step * 0.9];
-    if (seatIndex === 1) return [13.5 - step * 0.9, 7.5];
-    if (seatIndex === 2) return [7.5, 13.5 - step * 0.9];
-    return [1.5 + step * 0.9, 7.5];
+    const step = Math.min(5, progress - 56);
+    const [gx, gy] = HOME_LADDERS[s][step];
+    return [(gx + 0.5) * CELL, (gy + 0.5) * CELL];
   }
-  const offset = seatIndex * 14;
-  const idx = (offset + progress) % 56;
-  return PERIMETER_56[idx];
+  const idx = (s * 14 + progress) % 56;
+  const [gx, gy] = CROSS_TRACK_56[idx];
+  return [(gx + 0.5) * CELL, (gy + 0.5) * CELL];
 }
 
-export function CoCaNguaScreen({ state, players, isMyTurn, onMove }: GameScreenProps<CoCaNguaState, CoCaNguaMove>) {
+export function CoCaNguaScreen({ state, players, isMyTurn, onMove, onFx }: GameScreenProps<CoCaNguaState, CoCaNguaMove>) {
   const Dice = getGameSkin('co-ca-ngua').Dice;
   const currentId = state.playerIds[state.currentTurnIndex];
 
@@ -63,57 +64,151 @@ export function CoCaNguaScreen({ state, players, isMyTurn, onMove }: GameScreenP
     <TabletopFrame
       top={
         <>
-          <span className="osd">{state.config.ruleVariant === 'classic' ? 'TRUYỀN THỐNG' : 'NỚI LỎNG'}</span>
-          <span className="osd" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{state.lastActionText}</span>
+          <span className="tag">{state.config.ruleVariant === 'classic' ? 'TRUYỀN THỐNG' : 'NỚI LỎNG'}</span>
+          <span className="osd nor-action-feed" key={state.lastActionText} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {state.lastActionText}
+          </span>
         </>
       }
       stage={
-        <BoardViewport aspectWidth={1} aspectHeight={1} maxWidth={460}>
+        <BoardViewport aspectWidth={1} aspectHeight={1} maxWidth={480}>
           <svg
-            viewBox="0 0 15 15"
+            viewBox={`0 0 ${15 * CELL} ${15 * CELL}`}
             width="100%"
             height="100%"
-            style={{ display: 'block', border: 'var(--line) solid var(--border-strong)', background: 'var(--surface)' }}
+            style={{ display: 'block', border: 'var(--line) solid var(--border-strong)', background: 'var(--bg)' }}
             aria-label="Bàn Cờ Cá Ngựa"
           >
-            {STABLES.map(([sx, sy], i) => (
-              <rect key={`st-${i}`} x={sx} y={sy} width={2.8} height={2.8} fill="var(--bg)" stroke={TEAM_COLORS[i]} strokeWidth="0.12" />
+            {/* 4 Corner Stables */}
+            {STABLE_BOXES.map((box, i) => (
+              <g key={`st-${i}`}>
+                <rect
+                  x={box.x * CELL}
+                  y={box.y * CELL}
+                  width={5 * CELL}
+                  height={5 * CELL}
+                  fill="var(--surface)"
+                  stroke={TEAM_COLORS[i]}
+                  strokeWidth="2"
+                />
+                <text
+                  x={(box.x + 2.5) * CELL}
+                  y={(box.y + 0.9) * CELL}
+                  textAnchor="middle"
+                  fontSize="11"
+                  fontFamily="var(--font-osd)"
+                  fill={TEAM_COLORS[i]}
+                >
+                  {TEAM_GLYPHS[i]} CHUỒNG {i + 1}
+                </text>
+                {box.slots.map(([sx, sy], si) => (
+                  <circle
+                    key={si}
+                    cx={sx * CELL}
+                    cy={sy * CELL}
+                    r={9.5}
+                    fill="var(--bg)"
+                    stroke={TEAM_COLORS[i]}
+                    strokeWidth="1"
+                    strokeDasharray="2 2"
+                  />
+                ))}
+              </g>
             ))}
 
-            {PERIMETER_56.map(([gx, gy], idx) => (
-              <circle
-                key={`tr-${idx}`}
-                cx={gx}
-                cy={gy}
-                r={0.36}
-                fill={idx % 14 === 0 ? TEAM_COLORS[Math.floor(idx / 14)] : 'var(--bg)'}
-                stroke="var(--border-strong)"
-                strokeWidth="0.06"
-              />
-            ))}
+            {/* 4 Colored Home Ladders (Steps 1..6) */}
+            {HOME_LADDERS.map((ladder, sIdx) =>
+              ladder.map(([gx, gy], stepIdx) => (
+                <g key={`hm-${sIdx}-${stepIdx}`}>
+                  <rect
+                    x={gx * CELL + 1.5}
+                    y={gy * CELL + 1.5}
+                    width={CELL - 3}
+                    height={CELL - 3}
+                    fill={TEAM_COLORS[sIdx]}
+                    opacity="0.22"
+                    stroke={TEAM_COLORS[sIdx]}
+                    strokeWidth="1"
+                  />
+                  <text
+                    x={(gx + 0.5) * CELL}
+                    y={(gy + 0.66) * CELL}
+                    textAnchor="middle"
+                    fontSize="10"
+                    fontFamily="var(--font-osd)"
+                    fill={TEAM_COLORS[sIdx]}
+                  >
+                    {stepIdx + 1}
+                  </text>
+                </g>
+              )),
+            )}
 
-            <rect x={6.4} y={6.4} width={2.2} height={2.2} fill="var(--bg)" stroke="var(--border-strong)" strokeWidth="0.1" />
-            <text x={7.5} y={7.7} textAnchor="middle" fontSize="0.65" fill="currentColor" fontFamily="var(--font-osd)">ĐÍCH</text>
+            {/* 56 Perimeter Track Cells */}
+            {CROSS_TRACK_56.map(([gx, gy], idx) => {
+              const isStart = idx % 14 === 0;
+              const startTeam = Math.floor(idx / 14);
+              const isGate = idx % 14 === 13;
+              const gateTeam = (Math.floor(idx / 14) + 1) % 4;
+              return (
+                <g key={`tr-${idx}`}>
+                  <rect
+                    x={gx * CELL + 1}
+                    y={gy * CELL + 1}
+                    width={CELL - 2}
+                    height={CELL - 2}
+                    fill={isStart ? TEAM_COLORS[startTeam] : 'var(--surface)'}
+                    opacity={isStart ? 0.35 : 1}
+                    stroke={isStart ? TEAM_COLORS[startTeam] : isGate ? TEAM_COLORS[gateTeam] : 'var(--border-strong)'}
+                    strokeWidth={isStart || isGate ? 1.5 : 0.8}
+                  />
+                  {isStart && (
+                    <text
+                      x={(gx + 0.5) * CELL}
+                      y={(gy + 0.68) * CELL}
+                      textAnchor="middle"
+                      fontSize="11"
+                      fontFamily="var(--font-osd)"
+                      fill="var(--text)"
+                    >
+                      {TEAM_GLYPHS[startTeam]}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
 
+            {/* Center Goal Crown */}
+            <rect x={7 * CELL + 1} y={7 * CELL + 1} width={CELL - 2} height={CELL - 2} fill="var(--bg)" stroke="var(--rec)" strokeWidth="2" />
+            <text x={7.5 * CELL} y={7.66 * CELL} textAnchor="middle" fontSize="10" fill="var(--rec)" fontFamily="var(--font-osd)">
+              ★
+            </text>
+
+            {/* Horses with smooth CSS transform movement */}
             {players.map((p, sIdx) =>
               (state.horses[p.id] ?? []).map((h, hIdx) => {
-                const [hx, hy] = horseSvgPos(sIdx, h.progress, hIdx);
+                const [hx, hy] = horseCenterPx(sIdx, h.progress, hIdx);
                 const canClick = isMyTurn && p.id === currentId && state.phase === 'move';
                 return (
                   <g
                     key={`${p.id}-${hIdx}`}
-                    style={{ cursor: canClick ? 'pointer' : 'default' }}
+                    className="nor-piece-move"
+                    style={{
+                      transform: `translate(${hx}px, ${hy}px)`,
+                      cursor: canClick ? 'pointer' : 'default',
+                    }}
                     onClick={() => canClick && onMove({ type: 'move', horseIndex: hIdx })}
                   >
+                    {canClick && (
+                      <circle r={11.5} fill="none" stroke="var(--rec)" strokeWidth="2" className="nor-pulse" />
+                    )}
                     <circle
-                      cx={hx}
-                      cy={hy}
-                      r={0.38}
+                      r={9}
                       fill={TEAM_COLORS[sIdx % 4]}
-                      stroke={canClick ? 'var(--text)' : 'var(--bg)'}
-                      strokeWidth={canClick ? 0.14 : 0.06}
+                      stroke="var(--bg)"
+                      strokeWidth="1.8"
                     />
-                    <text x={hx} y={hy + 0.14} textAnchor="middle" fontSize="0.4" fill="#FFF" fontFamily="var(--font-osd)">
+                    <text y="3.5" textAnchor="middle" fontSize="10" fill="var(--nga)" fontFamily="var(--font-osd)">
                       {hIdx + 1}
                     </text>
                   </g>
@@ -124,22 +219,35 @@ export function CoCaNguaScreen({ state, players, isMyTurn, onMove }: GameScreenP
         </BoardViewport>
       }
       dock={
-        <div className="row" style={{ flexWrap: 'nowrap', justifyContent: 'center' }}>
+        <div className="board-action-bar">
           <Dice value={state.lastDice ?? 1} size={42} />
           {isMyTurn && state.phase === 'roll' && (
-            <button type="button" className="btn btn--primary" onClick={() => onMove({ type: 'roll' })}>
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => {
+                onFx?.('TUNG!');
+                onMove({ type: 'roll' });
+              }}
+            >
               Tung xúc xắc
             </button>
           )}
           {isMyTurn && state.phase === 'move' && (
             <>
-              {(state.horses[currentId] ?? []).map((_, idx) => (
-                <button key={idx} type="button" className="btn" onClick={() => onMove({ type: 'move', horseIndex: idx })}>
-                  #{idx + 1}
+              {(state.horses[currentId] ?? []).map((h, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  className="btn"
+                  onClick={() => onMove({ type: 'move', horseIndex: idx })}
+                >
+                  Ngựa #{idx + 1} {h.progress < 0 ? '(Chuồng)' : h.progress >= 56 ? `(Bậc ${h.progress - 55})` : ''}
                 </button>
               ))}
             </>
           )}
+          {!isMyTurn && <span className="osd">Chờ đối thủ tung xúc xắc...</span>}
         </div>
       }
     />

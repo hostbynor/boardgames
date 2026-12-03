@@ -17,41 +17,92 @@ export function BaiBipScreen({ state, players, viewerId, isMyTurn, onMove, onFx 
 
   return (
     <TabletopFrame
-      dockHeight={148}
+      dockHeight={164}
       top={
-        <div className="row" style={{ flexWrap: 'nowrap' }}>
-          {players.map((p) => (
-            <span key={p.id} className={`tag ${state.eliminated.includes(p.id) ? 'tag--danger' : ''}`}>
-              {p.name}: {state.eliminated.includes(p.id) ? 'NỔ!' : `${state.wiresLeft[p.id] ?? 0} dây · ${(state.hands[p.id] ?? []).length} lá`}
-            </span>
-          ))}
+        <div className="row" style={{ flexWrap: 'nowrap', gap: 6 }}>
+          {players.map((p, idx) => {
+            const dead = state.eliminated.includes(p.id);
+            const wires = state.wiresLeft[p.id] ?? 0;
+            return (
+              <div
+                key={p.id}
+                className={`tag team-${(idx % 4) + 1} ${dead ? 'tag--danger' : ''}`}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                <span>{p.name}</span>
+                {dead ? (
+                  <span>NỔ!</span>
+                ) : (
+                  <>
+                    <span className="nor-pip-row" aria-label={`Còn ${wires}/6 dây bom`}>
+                      {Array.from({ length: 6 }, (_, wi) => (
+                        <span
+                          key={wi}
+                          className={`nor-wire ${wi >= wires ? 'nor-wire--cut' : wires <= 2 ? 'nor-wire--danger' : ''}`}
+                        />
+                      ))}
+                    </span>
+                    <span className="game-num">{(state.hands[p.id] ?? []).length} lá</span>
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
       }
       stage={
-        <div className="card" style={{ alignItems: 'center', textAlign: 'center', maxWidth: 420, width: '100%' }}>
-          <span className="osd">Vòng #{state.roundNumber} · Bài thật của bàn</span>
-          <h1 style={{ margin: 0 }}>{state.targetRank}</h1>
-          {state.lastPlay && (
-            <span className="tag tag--warn">
-              Vừa đánh úp {state.lastPlay.cards.length} lá
-            </span>
+        <div className="nor-table-mat" style={{ maxWidth: 460 }}>
+          <span className="osd">Vòng #{state.roundNumber} · Bài thật yêu cầu</span>
+          <div
+            key={state.targetRank + state.roundNumber}
+            className="nor-hit-pop"
+            style={{
+              padding: '6px 26px',
+              border: 'var(--line) solid var(--rec)',
+              background: 'var(--bg)',
+              fontFamily: 'var(--font-serif)',
+              fontSize: '2.6rem',
+              lineHeight: 1.1,
+              color: 'var(--rec)',
+            }}
+          >
+            {state.targetRank}
+          </div>
+
+          {state.lastPlay ? (
+            <div key={`${state.lastPlay.playerId}-${state.lastPlay.cards.length}`} className="stack nor-card-play" style={{ alignItems: 'center', gap: 6 }}>
+              <div className="row" style={{ justifyContent: 'center', gap: 6 }}>
+                {state.lastPlay.cards.map((_, i) => (
+                  <Card key={i} rank="?" faceDown disabled />
+                ))}
+              </div>
+              <span className="tag tag--warn">
+                {players.find((p) => p.id === state.lastPlay?.playerId)?.name ?? 'Đối thủ'} vừa đánh úp {state.lastPlay.cards.length} lá {state.targetRank}
+              </span>
+            </div>
+          ) : (
+            <span className="osd">Bàn trống — chọn 1–3 lá để đánh úp</span>
           )}
-          <p className="osd" style={{ margin: 0 }}>{state.lastActionText}</p>
+
+          <p className="osd nor-action-feed" key={state.lastActionText} style={{ margin: 0, textAlign: 'center' }}>
+            {state.lastActionText}
+          </p>
         </div>
       }
       dock={
         <div className="stack" style={{ width: '100%', gap: 6 }}>
-          <div className="row" style={{ justifyContent: 'center', flexWrap: 'nowrap' }}>
+          <div className="board-action-bar">
             <button
               type="button"
               className="btn btn--primary"
               disabled={!isMyTurn || selectedIds.length === 0}
               onClick={() => {
+                onFx?.(`ĐÁNH ÚP ${selectedIds.length} LÁ!`);
                 onMove({ type: 'play', cardIds: selectedIds });
                 setSelectedIds([]);
               }}
             >
-              Đánh úp ({selectedIds.length})
+              Đánh úp ({selectedIds.length}/3)
             </button>
             <button
               type="button"
@@ -62,20 +113,25 @@ export function BaiBipScreen({ state, players, viewerId, isMyTurn, onMove, onFx 
                 onMove({ type: 'call_bluff' });
               }}
             >
-              Tố!
+              Tố nói dối!
             </button>
           </div>
-          <div className="card-hand-scroll">
-            {myHand.map((c) => (
-              <Card
-                key={c.id}
-                rank={c.rank}
-                suit={c.rank === 'JOKER' ? 'wild' : c.rank === state.targetRank ? 'green' : 'spades'}
-                selected={selectedIds.includes(c.id)}
-                disabled={!isMyTurn}
-                onClick={() => toggle(c.id)}
-              />
-            ))}
+          <div className="card-hand-scroll" style={{ justifyContent: myHand.length <= 6 ? 'center' : 'flex-start' }}>
+            {myHand.map((c) => {
+              const isMatch = c.rank === state.targetRank || c.rank === 'JOKER';
+              return (
+                <div key={c.id} className="nor-card-enter">
+                  <Card
+                    rank={c.rank}
+                    suit={c.rank === 'JOKER' ? 'wild' : c.rank === state.targetRank ? 'green' : 'spades'}
+                    label={c.rank === 'JOKER' ? 'VẠN NĂNG' : isMatch ? 'BÀI THẬT' : 'BÀI BỊP'}
+                    selected={selectedIds.includes(c.id)}
+                    disabled={!isMyTurn}
+                    onClick={() => toggle(c.id)}
+                  />
+                </div>
+              );
+            })}
           </div>
         </div>
       }

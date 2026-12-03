@@ -14,10 +14,16 @@ export interface GameScreenProps<TState = unknown, TMove = unknown> {
   onFx?: (text: string, shake?: boolean) => void;
 }
 
-function CaroMark({ kind, won }: { kind: 1 | 2; won: boolean }) {
+function CaroMark({ kind, won, animate }: { kind: 1 | 2; won: boolean; animate?: boolean }) {
   const stroke = won ? 'var(--bg)' : kind === 1 ? 'var(--team-1)' : 'var(--team-2)';
   return (
-    <svg viewBox="0 0 24 24" width="76%" height="76%" aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      width="76%"
+      height="76%"
+      className={animate ? 'nor-piece-enter' : undefined}
+      aria-hidden="true"
+    >
       {kind === 1 ? (
         <path d="M5 5 L19 19 M19 5 L5 19" stroke={stroke} strokeWidth="2.6" strokeLinecap="square" />
       ) : (
@@ -69,9 +75,9 @@ export function CaroScreen({ state, isMyTurn, onMove }: GameScreenProps<CaroStat
         onClick: () => handleCellClick(r, c),
         content:
           cell === 1 || cell === 2 ? (
-            <CaroMark kind={cell} won={won} />
+            <CaroMark kind={cell} won={won} animate={isLast} />
           ) : isPreview ? (
-            <span style={{ color: 'var(--rec)', fontSize: '0.85em' }}>⌖</span>
+            <span className="nor-pulse" style={{ color: 'var(--rec)', fontSize: '0.85em' }}>⌖</span>
           ) : (
             ''
           ),

@@ -10,14 +10,13 @@ import { useGameSession } from './hooks/useGameSession';
 import { ColyseusTransport, connectPresence, getServerHttpBase } from './services/ColyseusTransport';
 import { fetchSsoConfig, fetchSsoUser, openSsoPopup, type SsoUser } from './services/auth';
 import { LocalEngineTransport } from './services/LocalEngineTransport';
+import { initNorAudio, norAudio } from './services/norAudio';
 import {
   getOrCreateProfile,
-  getSoundEnabled,
   getStoredTheme,
   listMatchHistory,
   recordMatchHistory,
   saveProfile,
-  setSoundEnabled,
   setStoredTheme,
   type GuestProfile,
   type MatchHistoryRecord,
@@ -48,7 +47,8 @@ function normalizeSearch(s: string): string {
 export function App() {
   const [route, setRoute] = useState<NavRoute>('lobby');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => getStoredTheme());
-  const [soundOn, setSoundOn] = useState<boolean>(() => getSoundEnabled());
+  const [soundOn, setSoundOn] = useState<boolean>(() => norAudio.getState().sfxEnabled);
+  const [bgmOn, setBgmOn] = useState<boolean>(() => norAudio.getState().bgmEnabled);
   const [fxOn, setFxOn] = useState<boolean>(() => getFxEnabled());
   const [profile, setProfile] = useState<GuestProfile>(() => getOrCreateProfile());
   const [ssoMode, setSsoMode] = useState<'oidc' | 'guest'>('guest');
@@ -75,6 +75,17 @@ export function App() {
   useEffect(() => {
     setStoredTheme(theme);
   }, [theme]);
+
+  useEffect(() => {
+    initNorAudio();
+    const sync = () => {
+      const s = norAudio.getState();
+      setSoundOn(s.sfxEnabled);
+      setBgmOn(s.bgmEnabled);
+    };
+    sync();
+    return norAudio.subscribe(sync);
+  }, []);
 
   const refreshSsoState = async () => {
     const [cfg, user] = await Promise.all([fetchSsoConfig(), fetchSsoUser()]);
@@ -713,12 +724,19 @@ export function App() {
           type="button"
           className="btn"
           onClick={() => {
-            const next = !soundOn;
-            setSoundOn(next);
-            setSoundEnabled(next);
+            norAudio.toggleSfx();
           }}
         >
-          Âm thanh: {soundOn ? 'Bật' : 'Tắt'}
+          Âm thanh SFX: {soundOn ? 'Bật' : 'Tắt'}
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            norAudio.toggleBgm();
+          }}
+        >
+          Nhạc nền BGM: {bgmOn ? 'Bật' : 'Tắt'}
         </button>
         <button
           type="button"

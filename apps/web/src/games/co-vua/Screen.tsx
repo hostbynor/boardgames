@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { getLegalChessMoves, type ChessMove, type ChessPieceType, type ChessState } from '@boardgames/game-core';
 import { BoardViewport } from '../../components/tabletop/BoardViewport';
 import { LockedGridBoard, type LockedGridCell } from '../../components/tabletop/LockedGridBoard';
@@ -14,9 +14,33 @@ const PROMO_NAMES: Record<'Q' | 'R' | 'B' | 'N', string> = {
   N: 'Mã',
 };
 
+function countPieces(board: ChessState['board']): number {
+  let n = 0;
+  for (let r = 0; r < board.length; r++) {
+    for (let c = 0; c < board[r].length; c++) {
+      if (board[r][c]) n++;
+    }
+  }
+  return n;
+}
+
 export function CoVuaScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameScreenProps<ChessState, ChessMove>) {
   const [selected, setSelected] = useState<[number, number] | null>(null);
   const [promoPending, setPromoPending] = useState<ChessMove | null>(null);
+  const [captureFx, setCaptureFx] = useState<{ row: number; col: number; seq: number } | null>(null);
+
+  const pieceCount = useMemo(() => countPieces(state.board), [state.board]);
+  const prevCountRef = useRef(pieceCount);
+  const moveSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (pieceCount < prevCountRef.current && state.lastMove) {
+      moveSeqRef.current += 1;
+      setCaptureFx({ row: state.lastMove.toRow, col: state.lastMove.toCol, seq: moveSeqRef.current });
+      onFx?.('ĂN QUÂN!', true);
+    }
+    prevCountRef.current = pieceCount;
+  }, [pieceCount, state.lastMove, onFx]);
 
   const mySeat = state.playerIds.indexOf(viewerId);
   const flip = mySeat === 1;
@@ -35,7 +59,6 @@ export function CoVuaScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameScr
       if (piece?.type === 'P' && (r === 0 || r === 7)) {
         setPromoPending(match);
       } else {
-        if (state.board[r][c]) onFx?.('ĂN QUÂN!');
         onMove(match);
       }
       setSelected(null);
@@ -52,6 +75,8 @@ export function CoVuaScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameScr
 
   const rows = flip ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
   const cols = flip ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  const toDispR = (r: number) => (flip ? 7 - r : r);
+  const toDispC = (c: number) => (flip ? 7 - c : c);
 
   const cells: LockedGridCell[] = [];
   for (let ri = 0; ri < rows.length; ri++) {
@@ -63,13 +88,24 @@ export function CoVuaScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameScr
       const isSel = selected?.[0] === r && selected?.[1] === c;
       const isTarget = targetsForSelected.some((m) => m.toRow === r && m.toCol === c);
       const isKingInCheck = state.inCheck && p?.type === 'K' && p.color === state.turn;
-      const isLast =
-        (state.lastMove?.fromRow === r && state.lastMove?.fromCol === c) ||
-        (state.lastMove?.toRow === r && state.lastMove?.toCol === c);
+      const isArrived = state.lastMove?.toRow === r && state.lastMove?.toCol === c;
+      const isOrigin = state.lastMove?.fromRow === r && state.lastMove?.fromCol === c;
+      const isLast = isArrived || isOrigin;
+      const isCaptureHere = captureFx?.row === r && captureFx?.col === c && isArrived;
 
       const showRank = ci === 0;
       const showFile = ri === 7;
-      const coordColor = isDark ? 'var(--muted)' : 'var(--muted)';
+      const coordColor = 'var(--muted)';
+
+      let glideStyle: CSSProperties | undefined;
+      if (isArrived && state.lastMove) {
+        const dx = toDispC(state.lastMove.fromCol) - toDispC(state.lastMove.toCol);
+        const dy = toDispR(state.lastMove.fromRow) - toDispR(state.lastMove.toRow);
+        glideStyle = {
+          '--slide-x': `calc(${dx} * (100% + 2px))`,
+          '--slide-y': `calc(${dy} * (100% + 2px))`,
+        } as CSSProperties;
+      }
 
       cells.push({
         key: `${r}-${c}`,
@@ -79,7 +115,7 @@ export function CoVuaScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameScr
         onClick: () => handleSquareClick(r, c),
         style: {
           background: isKingInCheck
-            ? 'color-mix(in srgb, var(--rec) 24%, var(--surface))'
+            ? 'color-mix(in srgb, var(--rec) 26%, var(--surface))'
             : isLast
               ? 'color-mix(in srgb, var(--warn) 22%, var(--surface))'
               : isDark
@@ -87,6 +123,8 @@ export function CoVuaScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameScr
                 : 'var(--surface)',
           color: 'var(--text)',
           cursor: isMyTurn ? 'pointer' : 'default',
+          overflow: isArrived ? 'visible' : 'hidden',
+          zIndex: isArrived ? 10 : undefined,
         },
         content: (
           <span style={{ position: 'relative', display: 'grid', placeItems: 'center', width: '100%', height: '100%' }}>
@@ -120,14 +158,42 @@ export function CoVuaScreen({ state, viewerId, isMyTurn, onMove, onFx }: GameScr
                 {FILES[c]}
               </span>
             )}
-            {p && <ChessPieceSvg type={p.type as ChessPieceCode} color={p.color} />}
+            {isCaptureHere && (
+              <span
+                key={`cap-${captureFx.seq}`}
+                className="nor-capture-ring"
+                style={{
+                  position: 'absolute',
+                  inset: '8%',
+                  borderRadius: '50%',
+                  border: '3px solid var(--rec)',
+                  background: 'color-mix(in srgb, var(--rec) 24%, transparent)',
+                }}
+              />
+            )}
+            {p && (
+              <span
+                key={isArrived && state.lastMove ? `arr-${state.lastMove.fromRow}-${state.lastMove.fromCol}-${r}-${c}-${pieceCount}` : 'stay'}
+                className={isArrived ? 'nor-piece-glide' : undefined}
+                style={{
+                  display: 'grid',
+                  placeItems: 'center',
+                  width: '100%',
+                  height: '100%',
+                  ...glideStyle,
+                }}
+              >
+                <ChessPieceSvg type={p.type as ChessPieceCode} color={p.color} />
+              </span>
+            )}
             {isTarget && (
               <span
+                className="nor-pulse"
                 style={{
                   position: 'absolute',
                   inset: p ? 4 : '36%',
                   borderRadius: '50%',
-                  border: p ? '2px solid var(--rec)' : 'none',
+                  border: p ? '2.5px solid var(--rec)' : 'none',
                   background: p ? 'transparent' : 'var(--rec)',
                   pointerEvents: 'none',
                 }}

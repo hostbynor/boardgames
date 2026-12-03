@@ -4,6 +4,7 @@ import type { BotLevel, GameSessionTransport, ReactionEvent, RoomSnapshot } from
 import { FxOverlay } from '../../fx/FxOverlay';
 import { getFxEnabled, setFxEnabled, type FxCallout } from '../../fx/useBoardFx';
 import { getGameSkin } from '../../skins/registry';
+import { NorAudioHud } from '../NorAudioHud';
 import { PixelAvatar } from '../NorLogo';
 
 interface TabletopShellProps {
@@ -47,6 +48,7 @@ export function TabletopShell({
   const [chatInput, setChatInput] = useState('');
   const [copied, setCopied] = useState(false);
   const [fxOn, setFxOn] = useState(() => getFxEnabled());
+  const [darkTheme, setDarkTheme] = useState(() => document.documentElement.dataset.theme === 'dark');
   const [botLevelToAdd, setBotLevelToAdd] = useState<BotLevel>('medium');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [activeBubble, setActiveBubble] = useState<ReactionEvent | null>(null);
@@ -416,6 +418,24 @@ export function TabletopShell({
           <button type="button" className="btn" onClick={() => setGuideOpen((v) => !v)}>
             Luật
           </button>
+          <button
+            type="button"
+            className="btn"
+            aria-label={darkTheme ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+            onClick={() => {
+              const next = !darkTheme;
+              setDarkTheme(next);
+              document.documentElement.dataset.theme = next ? 'dark' : 'light';
+              try {
+                window.localStorage.setItem('nor-theme', next ? 'dark' : 'light');
+              } catch {
+                // ignore storage errors
+              }
+            }}
+          >
+            {darkTheme ? '☀ Sáng' : '◐ Tối'}
+          </button>
+          <NorAudioHud variant="inline" />
           <button
             type="button"
             className="btn"

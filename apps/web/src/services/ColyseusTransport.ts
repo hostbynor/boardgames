@@ -11,10 +11,9 @@ import type {
 
 export function getServerHttpBase(): string {
   if (import.meta.env.VITE_SERVER_URL) {
-    return String(import.meta.env.VITE_SERVER_URL);
+    return String(import.meta.env.VITE_SERVER_URL).replace(/\/+$/, '');
   }
-  const { protocol, hostname } = window.location;
-  return `${protocol}//${hostname}:2567`;
+  return window.location.origin;
 }
 
 export function getServerWsBase(): string {

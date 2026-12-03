@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from 'react';
+import { CardIllustrationSvg, SuitIconSvg } from './cardArt.svg';
 import { GAME_COVERS } from './covers.art';
 import type { CardArtProps, DiceArtProps, GameCoverProps } from './types';
 
@@ -17,18 +19,18 @@ export function DefaultGameCover(props: GameCoverProps) {
 
 const SUIT_META: Record<
   NonNullable<CardArtProps['suit']>,
-  { symbol: string; colorClass: string; kind: 'playing' | 'action' }
+  { symbol: string; colorClass: string; kind: 'playing' | 'color' | 'special'; colorTone?: string }
 > = {
   spades: { symbol: '♠', colorClass: '', kind: 'playing' },
   clubs: { symbol: '♣', colorClass: '', kind: 'playing' },
   hearts: { symbol: '♥', colorClass: 'team-1', kind: 'playing' },
   diamonds: { symbol: '♦', colorClass: 'team-1', kind: 'playing' },
-  red: { symbol: '▲', colorClass: 'team-1', kind: 'action' },
-  blue: { symbol: '●', colorClass: 'team-2', kind: 'action' },
-  yellow: { symbol: '■', colorClass: 'team-3', kind: 'action' },
-  green: { symbol: '◆', colorClass: 'team-4', kind: 'action' },
-  wild: { symbol: '★', colorClass: '', kind: 'action' },
-  special: { symbol: '✦', colorClass: 'team-3', kind: 'action' },
+  red: { symbol: '▲', colorClass: 'team-1', kind: 'color', colorTone: 'red' },
+  blue: { symbol: '●', colorClass: 'team-2', kind: 'color', colorTone: 'blue' },
+  yellow: { symbol: '■', colorClass: 'team-3', kind: 'color', colorTone: 'yellow' },
+  green: { symbol: '◆', colorClass: 'team-4', kind: 'color', colorTone: 'green' },
+  wild: { symbol: '★', colorClass: '', kind: 'color', colorTone: 'wild' },
+  special: { symbol: '✦', colorClass: 'team-3', kind: 'special' },
 };
 
 export function DefaultCardArt({
@@ -46,7 +48,7 @@ export function DefaultCardArt({
         type="button"
         className="skin-card skin-card--back"
         disabled
-        aria-label="Lá bài úp"
+        aria-label={label ?? 'Lá bài úp'}
       >
         <span className="skin-card__back-seal">NOR</span>
       </button>
@@ -55,31 +57,46 @@ export function DefaultCardArt({
 
   const meta = SUIT_META[suit];
   const isPlaying = meta.kind === 'playing';
-  const aria = label ?? `${rank} ${meta.symbol}`;
+  const isColorCard = meta.kind === 'color';
+  const aria = label ? `${rank} · ${label}` : `${rank} ${meta.symbol}`;
+  const footerText = label ?? (isPlaying ? '' : `${rank}`);
 
   return (
     <button
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`skin-card ${isPlaying ? 'skin-card--playing' : 'skin-card--action'} ${meta.colorClass} ${
-        selected ? 'skin-card--selected' : ''
-      }`}
+      className={`skin-card ${
+        isPlaying
+          ? 'skin-card--playing'
+          : isColorCard
+            ? `skin-card--color skin-card--tone-${meta.colorTone}`
+            : 'skin-card--action'
+      } ${meta.colorClass} ${selected ? 'skin-card--selected' : ''}`}
       aria-pressed={selected}
       aria-label={aria}
     >
       <span className="skin-card__corner skin-card__corner--tl">
-        <span>{rank}</span>
-        <span className="skin-card__mini-suit" aria-hidden="true">{meta.symbol}</span>
+        <span className="skin-card__rank">{rank}</span>
+        <span className="skin-card__mini-suit" aria-hidden="true">
+          <SuitIconSvg suit={suit} size={12} />
+        </span>
       </span>
 
-      <span className="skin-card__center" aria-hidden="true">
-        {meta.symbol}
+      <span className="skin-card__art" aria-hidden="true">
+        <CardIllustrationSvg rank={rank} suit={suit} label={label} />
       </span>
 
-      <span className="skin-card__footer">
-        {label && label !== aria ? label : `${rank}${meta.symbol}`}
-      </span>
+      {footerText ? (
+        <span className="skin-card__footer">{footerText}</span>
+      ) : (
+        <span className="skin-card__corner skin-card__corner--br" aria-hidden="true">
+          <span className="skin-card__mini-suit">
+            <SuitIconSvg suit={suit} size={11} />
+          </span>
+          <span className="skin-card__rank">{rank}</span>
+        </span>
+      )}
     </button>
   );
 }
@@ -96,9 +113,21 @@ const PIP_LAYOUT: Record<number, [number, number][]> = {
 export function DefaultDiceArt({ value, size = 44, rolling }: DiceArtProps) {
   const safeVal = Math.min(6, Math.max(1, Math.round(value) || 1));
   const pips = PIP_LAYOUT[safeVal] ?? PIP_LAYOUT[1];
+  const prevValRef = useRef(safeVal);
+  const [tumble, setTumble] = useState(false);
+
+  useEffect(() => {
+    if (prevValRef.current !== safeVal) {
+      prevValRef.current = safeVal;
+      setTumble(true);
+      const t = setTimeout(() => setTumble(false), 320);
+      return () => clearTimeout(t);
+    }
+  }, [safeVal]);
+
   return (
     <div
-      className={`skin-dice ${rolling ? 'skin-dice--rolling' : ''}`}
+      className={`skin-dice ${rolling ? 'skin-dice--rolling' : ''} ${tumble ? 'skin-dice--tumble' : ''}`}
       style={{ width: size, height: size }}
       aria-label={`Xúc xắc ${safeVal}`}
     >
