@@ -38,11 +38,23 @@ export function openSsoPopup(onSuccess: () => void): void {
     window.location.assign(`/api/auth/oidc/login?returnTo=${returnTo}`);
     return;
   }
+  let closedTimer: number | null = null;
+  const cleanup = () => {
+    window.removeEventListener('message', handler);
+    if (closedTimer !== null) {
+      window.clearInterval(closedTimer);
+      closedTimer = null;
+    }
+  };
   const handler = (event: MessageEvent) => {
     if (event.origin !== window.location.origin) return;
+    if (event.source !== popup) return;
     if (event.data?.type !== 'hostbynor-sso-success') return;
-    window.removeEventListener('message', handler);
+    cleanup();
     onSuccess();
   };
   window.addEventListener('message', handler);
+  closedTimer = window.setInterval(() => {
+    if (popup.closed) cleanup();
+  }, 500);
 }

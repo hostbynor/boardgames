@@ -101,7 +101,7 @@ function verifyHmacJson<T>(token: string, secret: string): T | null {
 }
 
 function sanitizeReturnTo(raw: string): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return '/';
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return '/';
   return raw;
 }
 
@@ -136,6 +136,10 @@ export function verifySessionFromCookieHeader(cookieHeader: string | undefined):
 
 export function createAuthRouter(): express.Router {
   const router = express.Router();
+  router.use((_req: Request, res: Response, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
 
   router.get('/config', (_req: Request, res: Response) => {
     res.json({

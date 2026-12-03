@@ -106,11 +106,11 @@ export function App() {
     void refreshSsoState();
   }, []);
 
-  const ensureOnlineSso = (onReady: () => void): boolean => {
+  const ensureOnlineSso = (onReady: (user: SsoUser) => void): boolean => {
     if (ssoMode !== 'oidc' || ssoUser) return true;
     openSsoPopup(() => {
       void refreshSsoState().then(({ user }) => {
-        if (user) onReady();
+        if (user) onReady(user);
       });
     });
     return false;
@@ -212,20 +212,54 @@ export function App() {
     return counts;
   }, []);
 
-  const handleCreateRoom = async (options: CreateRoomOptions) => {
-    if (!ensureOnlineSso(() => void handleJoinByCode({ preventDefault: () => {} } as React.FormEvent))) return;
+  const startOnlineCreateRoom = async (options: CreateRoomOptions, authedUser?: SsoUser) => {
     setLobbyError(null);
     setSelectedPlugin(null);
     try {
-      if (options.mode.startsWith('online')) {
-        if (!ensureOnlineSso(() => void handleCreateRoom(options))) return;
-        const t = await ColyseusTransport.createRoom(options);
-        setTransport(t);
-      } else {
-        setTransport(new LocalEngineTransport(options));
-      }
+      const nextOptions: CreateRoomOptions = authedUser
+        ? {
+            ...options,
+            playerId: authedUser.id,
+            playerName: authedUser.name,
+            avatarSeed: authedUser.avatarSeed,
+          }
+        : options;
+      const t = await ColyseusTransport.createRoom(nextOptions);
+      setTransport(t);
     } catch (err) {
       setLobbyError(err instanceof Error ? err.message : 'Chưa tạo được phòng. Thử lại nhé.');
+    }
+  };
+
+  const handleCreateRoom = async (options: CreateRoomOptions) => {
+    if (!options.mode.startsWith('online')) {
+      setLobbyError(null);
+      setSelectedPlugin(null);
+      try {
+        setTransport(new LocalEngineTransport(options));
+      } catch (err) {
+        setLobbyError(err instanceof Error ? err.message : 'Chưa tạo được bàn chơi. Thử lại nhé.');
+      }
+      return;
+    }
+
+    if (!ensureOnlineSso((user) => void startOnlineCreateRoom(options, user))) return;
+    await startOnlineCreateRoom(options);
+  };
+
+  const joinRoomByCode = async (cleaned: string, authedUser?: SsoUser) => {
+    setLobbyError(null);
+    try {
+      const t = await ColyseusTransport.joinRoom({
+        code: cleaned,
+        playerId: authedUser?.id ?? profile.id,
+        playerName: authedUser?.name ?? profile.name,
+        avatarSeed: authedUser?.avatarSeed ?? profile.avatarSeed,
+      });
+      setTransport(t);
+      setRoomCodeInput('');
+    } catch (err) {
+      setLobbyError(err instanceof Error ? err.message : 'Không tìm thấy phòng với mã này.');
     }
   };
 
@@ -237,36 +271,28 @@ export function App() {
       setLobbyError('Đang ở chế độ Offline. Kết nối máy chủ để vào phòng bằng mã.');
       return;
     }
-    if (!ensureOnlineSso(() => void handleJoinByCode({ preventDefault: () => {} } as React.FormEvent))) return;
-    setLobbyError(null);
-    try {
-      const t = await ColyseusTransport.joinRoom({
-        code: cleaned,
-        playerId: profile.id,
-        playerName: profile.name,
-        avatarSeed: profile.avatarSeed,
-      });
-      setTransport(t);
-      setRoomCodeInput('');
-    } catch (err) {
-      setLobbyError(err instanceof Error ? err.message : 'Không tìm thấy phòng với mã này.');
-    }
+    if (!ensureOnlineSso((user) => void joinRoomByCode(cleaned, user))) return;
+    await joinRoomByCode(cleaned);
   };
 
-  const handleJoinPublicRoom = async (roomId: string) => {
-    if (!ensureOnlineSso(() => void handleJoinByCode({ preventDefault: () => {} } as React.FormEvent))) return;
+  const joinPublicRoomById = async (roomId: string, authedUser?: SsoUser) => {
     setLobbyError(null);
     try {
       const t = await ColyseusTransport.joinRoom({
         roomId,
-        playerId: profile.id,
-        playerName: profile.name,
-        avatarSeed: profile.avatarSeed,
+        playerId: authedUser?.id ?? profile.id,
+        playerName: authedUser?.name ?? profile.name,
+        avatarSeed: authedUser?.avatarSeed ?? profile.avatarSeed,
       });
       setTransport(t);
     } catch (err) {
       setLobbyError(err instanceof Error ? err.message : 'Không vào được phòng này.');
     }
+  };
+
+  const handleJoinPublicRoom = async (roomId: string) => {
+    if (!ensureOnlineSso((user) => void joinPublicRoomById(roomId, user))) return;
+    await joinPublicRoomById(roomId);
   };
 
   const handleLeaveRoom = async () => {
