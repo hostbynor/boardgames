@@ -12,8 +12,10 @@ import { fetchSsoConfig, fetchSsoUser, openSsoPopup, type SsoUser } from './serv
 import { LocalEngineTransport } from './services/LocalEngineTransport';
 import { initNorAudio, norAudio } from './services/norAudio';
 import {
+  applyDocumentTheme,
   getOrCreateProfile,
   getStoredTheme,
+  hasManualThemeOverride,
   listMatchHistory,
   recordMatchHistory,
   saveProfile,
@@ -51,6 +53,7 @@ export function App() {
   const [bgmOn, setBgmOn] = useState<boolean>(() => norAudio.getState().bgmEnabled);
   const [fxOn, setFxOn] = useState<boolean>(() => getFxEnabled());
   const [profile, setProfile] = useState<GuestProfile>(() => getOrCreateProfile());
+  const [authStatus, setAuthStatus] = useState<'checking' | 'authenticated' | 'unauthenticated'>('checking');
   const [ssoMode, setSsoMode] = useState<'oidc' | 'guest'>('guest');
   const [ssoUser, setSsoUser] = useState<SsoUser | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() => navigator.onLine);
@@ -73,7 +76,7 @@ export function App() {
   const { callouts, shaking, pushCallout, triggerShake } = useBoardFx();
 
   useEffect(() => {
-    setStoredTheme(theme);
+    applyDocumentTheme(theme);
   }, [theme]);
 
   useEffect(() => {
@@ -87,10 +90,22 @@ export function App() {
     return norAudio.subscribe(sync);
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => {
+      if (hasManualThemeOverride()) return;
+      setTheme(e.matches ? 'dark' : 'light');
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
   const refreshSsoState = async () => {
     const [cfg, user] = await Promise.all([fetchSsoConfig(), fetchSsoUser()]);
     setSsoMode(cfg.mode);
     setSsoUser(user);
+    setAuthStatus(user ? 'authenticated' : 'unauthenticated');
     if (user) {
       setProfile((prev) => ({
         ...prev,
@@ -98,6 +113,8 @@ export function App() {
         name: user.name,
         avatarSeed: user.avatarSeed,
       }));
+    } else {
+      setProfile(getOrCreateProfile());
     }
     return { mode: cfg.mode, user };
   };
@@ -106,13 +123,46 @@ export function App() {
     void refreshSsoState();
   }, []);
 
-  const ensureOnlineSso = (onReady: (user: SsoUser) => void): boolean => {
-    if (ssoMode !== 'oidc' || ssoUser) return true;
-    openSsoPopup(() => {
-      void refreshSsoState().then(({ user }) => {
-        if (user) onReady(user);
+  // Re-verify session on tab focus/visibility (picks up Back-Channel Logout without shared cookies)
+  useEffect(() => {
+    if (authStatus !== 'authenticated') return;
+    let lastCheckedAt = 0;
+    const recheck = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastCheckedAt < 5000) return;
+      lastCheckedAt = now;
+      void fetchSsoUser().then((user) => {
+        if (!user) {
+          setSsoUser(null);
+          setAuthStatus('unauthenticated');
+          setProfile(getOrCreateProfile());
+        }
       });
-    });
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') recheck();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', recheck);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', recheck);
+    };
+  }, [authStatus]);
+
+  const ensureOnlineSso = (onReady: (resolvedUser: SsoUser) => void): boolean => {
+    if (ssoMode !== 'oidc' || ssoUser) return true;
+    openSsoPopup(
+      () => {
+        void refreshSsoState().then(({ user }) => {
+          if (user) onReady(user);
+        });
+      },
+      (errMsg) => {
+        setLobbyError(errMsg);
+      }
+    );
     return false;
   };
 
@@ -786,12 +836,19 @@ export function App() {
       isOnline={isOnline}
       serverReachable={serverReachable}
       theme={theme}
-      onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+      onToggleTheme={() =>
+        setTheme((t) => {
+          const next = t === 'light' ? 'dark' : 'light';
+          setStoredTheme(next);
+          return next;
+        })
+      }
       profile={profile}
       inRoom={false}
+      authStatus={authStatus}
       ssoMode={ssoMode}
       ssoUser={ssoUser}
-      onLoginSso={() => openSsoPopup(() => void refreshSsoState())}
+      onLoginSso={() => openSsoPopup(() => void refreshSsoState(), (err) => setLobbyError(err))}
       onLogoutSso={() => window.location.assign('/api/auth/oidc/logout')}
     >
       {route === 'lobby'

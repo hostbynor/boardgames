@@ -27,8 +27,45 @@ function getLanAddresses(): string[] {
   return ips;
 }
 
+const ALLOWED_ORIGINS = new Set<string>([
+  'https://boardgames.hostbynor.id.vn',
+  ...(process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+]);
+
+function isAllowedOrigin(origin: string | undefined): boolean {
+  if (!origin) return true; // same-origin or server-to-server requests without Origin
+  if (ALLOWED_ORIGINS.has(origin)) return true;
+  if (process.env.NODE_ENV !== 'production') {
+    try {
+      const u = new URL(origin);
+      if (
+        u.hostname === 'localhost' ||
+        u.hostname === '127.0.0.1' ||
+        u.hostname.startsWith('192.168.') ||
+        u.hostname.startsWith('10.')
+      ) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 const app = express();
-app.use(cors({ origin: true, credentials: true }));
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      callback(null, isAllowedOrigin(origin));
+    },
+    credentials: true,
+  })
+);
+app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
 app.use('/api/auth', createAuthRouter());
 

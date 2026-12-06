@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
 import type { Request, Response } from 'express';
 import express from 'express';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
@@ -22,14 +23,65 @@ interface OidcTxState {
 
 export interface BoardgamesAuthUser {
   id: string;
+  sub: string;
+  sid?: string;
   username: string;
   name: string;
   avatarSeed: string;
+  iat: number;
   exp: number;
 }
 
+interface DisconnectableClient {
+  leave: (code?: number) => void;
+}
+
+const SESSION_TTL_SECONDS = 60 * 60 * 24; // 24 hours (aligned with id_token TTL)
+const BACKCHANNEL_LOGOUT_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
+
 let cachedDiscovery: { issuer: string; doc: OidcDiscoveryDoc; fetchedAt: number } | null = null;
 let cachedJwks: { uri: string; jwks: ReturnType<typeof createRemoteJWKSet> } | null = null;
+
+// In-memory revocation store for OpenID Connect Back-Channel Logout 1.0
+const revokedSids = new Map<string, number>(); // sid -> expiresAtSec
+const revokedSubBefore = new Map<string, { revokedAt: number; expiresAt: number }>();
+const activeWsClients = new Map<DisconnectableClient, { sub: string; sid?: string }>();
+
+function pruneRevocations(nowSec: number): void {
+  for (const [sid, exp] of revokedSids.entries()) {
+    if (exp <= nowSec) revokedSids.delete(sid);
+  }
+  for (const [sub, rec] of revokedSubBefore.entries()) {
+    if (rec.expiresAt <= nowSec) revokedSubBefore.delete(sub);
+  }
+}
+
+export function registerActiveWsClient(client: DisconnectableClient, auth?: BoardgamesAuthUser | null): void {
+  if (!auth?.sub) return;
+  activeWsClients.set(client, { sub: auth.sub, sid: auth.sid });
+}
+
+export function unregisterActiveWsClient(client: DisconnectableClient): void {
+  activeWsClients.delete(client);
+}
+
+function kickMatchingWsClients(sid?: string, sub?: string): number {
+  let kicked = 0;
+  for (const [client, meta] of activeWsClients.entries()) {
+    const sidMatch = Boolean(sid && meta.sid && meta.sid === sid);
+    const subMatch = Boolean(!sid && sub && meta.sub === sub);
+    if (sidMatch || subMatch) {
+      activeWsClients.delete(client);
+      try {
+        client.leave(4001);
+      } catch {
+        // ignore already closed socket
+      }
+      kicked += 1;
+    }
+  }
+  return kicked;
+}
 
 function getOidcConfig() {
   const issuer = (process.env.OIDC_ISSUER_URL || '').trim().replace(/\/+$/, '');
@@ -64,6 +116,41 @@ export function parseCookieHeader(cookieHeader: string | undefined): Record<stri
   return out;
 }
 
+function isHttpsRequest(req: IncomingMessage): boolean {
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  if (proto === 'https') return true;
+  if (proto === 'http') return false;
+  return Boolean((req.socket as { encrypted?: boolean } | undefined)?.encrypted);
+}
+
+export function isClusterInternalRequest(req: IncomingMessage): boolean {
+  const externalProxyHeaders = [
+    'cf-connecting-ip',
+    'x-forwarded-for',
+    'x-forwarded-host',
+    'x-real-ip',
+    'forwarded',
+  ];
+  for (const h of externalProxyHeaders) {
+    if (req.headers[h]) return false;
+  }
+
+  const rawAddr = String(req.socket?.remoteAddress || '').trim();
+  if (!rawAddr) return false;
+  const ip = rawAddr.startsWith('::ffff:') ? rawAddr.slice(7) : rawAddr;
+  if (ip === '127.0.0.1' || ip === '::1') return true;
+
+  const parts = ip.split('.').map((n) => Number(n));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return false;
+  }
+  const [a, b] = parts;
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+}
+
 function toBase64Url(input: Buffer | string): string {
   return Buffer.from(input)
     .toString('base64')
@@ -75,6 +162,10 @@ function toBase64Url(input: Buffer | string): string {
 function fromBase64Url(input: string): string {
   const pad = input.length % 4 === 0 ? '' : '='.repeat(4 - (input.length % 4));
   return Buffer.from(input.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
+}
+
+function deriveSubKey(secret: string, purpose: string): string {
+  return crypto.createHmac('sha256', secret).update(`bg:${purpose}`).digest('hex');
 }
 
 function signHmacJson(payload: unknown, secret: string): string {
@@ -100,9 +191,71 @@ function verifyHmacJson<T>(token: string, secret: string): T | null {
   }
 }
 
-function sanitizeReturnTo(raw: string): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return '/';
-  return raw;
+export function sanitizeReturnTo(raw: string): string {
+  if (!raw || typeof raw !== 'string') return '/';
+  if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return '/';
+  if (/[\u0000-\u001f\u007f<>]/.test(raw)) return '/';
+  try {
+    const parsed = new URL(raw, 'https://invalid.local');
+    if (parsed.origin !== 'https://invalid.local') return '/';
+    const normalized = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    if (!normalized.startsWith('/') || normalized.startsWith('//')) return '/';
+    return normalized;
+  } catch {
+    return '/';
+  }
+}
+
+function escapeInlineJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+function renderPopupCallbackHtml(opts: { ok: boolean; returnTo?: string; error?: string }): string {
+  const safeReturnTo = sanitizeReturnTo(opts.returnTo || '/');
+  const payload = opts.ok
+    ? { type: 'hostbynor-sso-success' }
+    : { type: 'hostbynor-sso-error', error: String(opts.error || 'Đăng nhập SSO thất bại.').slice(0, 200) };
+  const messageText = opts.ok
+    ? 'Đăng nhập thành công. Đang đóng cửa sổ...'
+    : 'Đăng nhập SSO không thành công. Bạn có thể đóng cửa sổ này.';
+
+  return `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>HostByNor SSO</title></head><body><p>${messageText}</p><script>
+(function () {
+  var msg = ${escapeInlineJson(payload)};
+  var fallback = ${escapeInlineJson(safeReturnTo)};
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      var bc = new BroadcastChannel('hostbynor-sso');
+      bc.postMessage(msg);
+      bc.close();
+    }
+  } catch (e) {}
+  try {
+    if (window.opener && !window.opener.closed) {
+      window.opener.postMessage(msg, window.location.origin);
+      window.close();
+      return;
+    }
+  } catch (e) {}
+  if (msg.type === 'hostbynor-sso-success') {
+    window.location.replace(fallback);
+  }
+})();
+</script></body></html>`;
+}
+
+function isAbsoluteHttpUrl(value: string): boolean {
+  try {
+    const u = new URL(value);
+    return u.protocol === 'https:' || u.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 async function getDiscovery(issuer: string): Promise<OidcDiscoveryDoc> {
@@ -129,19 +282,28 @@ export function verifySessionFromCookieHeader(cookieHeader: string | undefined):
   if (!sessionSecret) return null;
   const cookies = parseCookieHeader(cookieHeader);
   const token = cookies.bg_session || '';
-  const user = verifyHmacJson<BoardgamesAuthUser>(token, sessionSecret);
-  if (!user || user.exp < Math.floor(Date.now() / 1000) || !user.id) return null;
+  const user = verifyHmacJson<BoardgamesAuthUser>(token, deriveSubKey(sessionSecret, 'session'));
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!user || user.exp <= nowSec || !user.id) return null;
+
+  pruneRevocations(nowSec);
+  if (user.sid && revokedSids.has(user.sid)) {
+    return null;
+  }
+  if (user.sub) {
+    const subRev = revokedSubBefore.get(user.sub);
+    if (subRev && subRev.revokedAt >= (user.iat || 0)) {
+      return null;
+    }
+  }
   return user;
 }
 
 export function createAuthRouter(): express.Router {
   const router = express.Router();
-  router.use((_req: Request, res: Response, next) => {
-    res.setHeader('Cache-Control', 'no-store');
-    next();
-  });
 
   router.get('/config', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       mode: isOidcEnabled() ? 'oidc' : 'guest',
       loginUrl: '/api/auth/oidc/login',
@@ -150,8 +312,17 @@ export function createAuthRouter(): express.Router {
   });
 
   router.get('/me', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     const user = verifySessionFromCookieHeader(req.headers.cookie);
     if (!user) {
+      const cookies = parseCookieHeader(req.headers.cookie);
+      if (cookies.bg_session || cookies.bg_id_token) {
+        const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
+        res.setHeader('Set-Cookie', [
+          `bg_session=; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=0`,
+          `bg_id_token=; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=0`,
+        ]);
+      }
       res.status(401).json({ user: null });
       return;
     }
@@ -192,10 +363,14 @@ export function createAuthRouter(): express.Router {
       authUrl.searchParams.set('nonce', nonce);
       authUrl.searchParams.set('code_challenge', codeChallenge);
       authUrl.searchParams.set('code_challenge_method', 'S256');
+      if (popup) {
+        authUrl.searchParams.set('display', 'popup');
+      }
 
+      const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
       res.setHeader(
         'Set-Cookie',
-        `bg_oidc_tx=${encodeURIComponent(signHmacJson(tx, cfg.sessionSecret))}; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=600`
+        `bg_oidc_tx=${encodeURIComponent(signHmacJson(tx, deriveSubKey(cfg.sessionSecret, 'oidc_tx')))}; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=600`
       );
       res.redirect(302, authUrl.toString());
     } catch (err: any) {
@@ -209,13 +384,37 @@ export function createAuthRouter(): express.Router {
       return;
     }
     const cfg = getOidcConfig();
+    const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
     const cookies = parseCookieHeader(req.headers.cookie);
+    const oidcError = typeof req.query.error === 'string' ? req.query.error : '';
+    const oidcErrorDesc = typeof req.query.error_description === 'string' ? req.query.error_description : '';
     const code = typeof req.query.code === 'string' ? req.query.code : '';
     const state = typeof req.query.state === 'string' ? req.query.state : '';
-    const tx = verifyHmacJson<OidcTxState>(cookies.bg_oidc_tx || '', cfg.sessionSecret);
+    const tx = verifyHmacJson<OidcTxState>(cookies.bg_oidc_tx || '', deriveSubKey(cfg.sessionSecret, 'oidc_tx'));
+
+    if (oidcError) {
+      res.setHeader('Set-Cookie', `bg_oidc_tx=; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=0`);
+      const errMsg = oidcErrorDesc || `Đăng nhập SSO bị hủy (${oidcError}).`;
+      if (tx?.popup) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'");
+        res.status(200).type('html').send(renderPopupCallbackHtml({ ok: false, error: errMsg }));
+        return;
+      }
+      res.redirect(302, '/');
+      return;
+    }
 
     if (!tx || tx.exp < Math.floor(Date.now() / 1000) || tx.state !== state || !code) {
-      res.status(400).send('Phiên xác thực SSO không hợp lệ hoặc đã hết hạn.');
+      res.setHeader('Set-Cookie', `bg_oidc_tx=; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=0`);
+      const errMsg = 'Phiên xác thực SSO không hợp lệ hoặc đã hết hạn.';
+      if (tx?.popup) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'");
+        res.status(400).type('html').send(renderPopupCallbackHtml({ ok: false, error: errMsg }));
+        return;
+      }
+      res.status(400).send(errMsg);
       return;
     }
 
@@ -247,51 +446,118 @@ export function createAuthRouter(): express.Router {
 
       const sub = String(payload.sub || '').trim();
       if (!sub) throw new Error('Missing sub claim');
+      const sid = typeof payload.sid === 'string' && payload.sid.trim() ? payload.sid.trim() : undefined;
 
       const username = String(payload.preferred_username || payload.nickname || payload.email || sub)
         .trim()
         .slice(0, 40);
       const name = String(payload.name || payload.preferred_username || username).trim().slice(0, 60);
 
+      const nowSec = Math.floor(Date.now() / 1000);
       const sessionUser: BoardgamesAuthUser = {
         id: `sso_${sub.slice(0, 24)}`,
+        sub,
+        sid,
         username,
         name,
         avatarSeed: sub,
-        exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 14,
+        iat: nowSec,
+        exp: nowSec + SESSION_TTL_SECONDS,
       };
 
       res.setHeader('Set-Cookie', [
-        `bg_oidc_tx=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0`,
-        `bg_session=${encodeURIComponent(signHmacJson(sessionUser, cfg.sessionSecret))}; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=${60 * 60 * 24 * 14}`,
-        `bg_id_token=${encodeURIComponent(tokenJson.id_token)}; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=${60 * 60 * 24}`,
+        `bg_oidc_tx=; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=0`,
+        `bg_session=${encodeURIComponent(signHmacJson(sessionUser, deriveSubKey(cfg.sessionSecret, 'session')))}; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=${SESSION_TTL_SECONDS}`,
+        `bg_id_token=${encodeURIComponent(tokenJson.id_token)}; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=${SESSION_TTL_SECONDS}`,
       ]);
 
+      const safeReturnTo = sanitizeReturnTo(tx.returnTo);
       if (tx.popup) {
-        res.status(200).type('html').send(`<!DOCTYPE html><html><body><script>
-if (window.opener) {
-  window.opener.postMessage({ type: 'hostbynor-sso-success' }, window.location.origin);
-  window.close();
-} else {
-  window.location.replace(${JSON.stringify(tx.returnTo)});
-}
-</script><p>Đăng nhập thành công. Đang đóng cửa sổ...</p></body></html>`);
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'");
+        res.status(200).type('html').send(renderPopupCallbackHtml({ ok: true, returnTo: safeReturnTo }));
         return;
       }
 
-      res.redirect(302, tx.returnTo);
+      res.redirect(302, safeReturnTo);
     } catch (err: any) {
-      res.status(400).send(err?.message || 'Đăng nhập SSO thất bại.');
+      res.setHeader('Set-Cookie', `bg_oidc_tx=; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=0`);
+      const errMsg = err?.message || 'Đăng nhập SSO thất bại.';
+      if (tx.popup) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'");
+        res.status(400).type('html').send(renderPopupCallbackHtml({ ok: false, error: errMsg }));
+        return;
+      }
+      res.status(400).send(errMsg);
+    }
+  });
+
+  // OpenID Connect Back-Channel Logout 1.0 (cluster-internal K3s only)
+  router.post('/oidc/backchannel-logout', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isClusterInternalRequest(req)) {
+      console.warn('[Boardgames][Back-Channel Logout] Rejected non-cluster request');
+      res.status(403).json({ error: 'Forbidden: cluster-internal endpoint only.' });
+      return;
+    }
+    if (!isOidcEnabled()) {
+      res.status(404).json({ error: 'OIDC chưa được cấu hình.' });
+      return;
+    }
+    try {
+      const logoutToken = typeof req.body?.logout_token === 'string' ? req.body.logout_token : '';
+      if (!logoutToken || logoutToken.length > 8192) {
+        throw new Error('Missing or invalid logout_token');
+      }
+      const cfg = getOidcConfig();
+      const doc = await getDiscovery(cfg.issuer);
+      const { payload } = await jwtVerify(logoutToken, getJwks(doc.jwks_uri), {
+        issuer: doc.issuer,
+        audience: cfg.clientId,
+      });
+
+      if (payload.nonce !== undefined) {
+        throw new Error('logout_token MUST NOT contain nonce');
+      }
+      const events = payload.events as Record<string, unknown> | undefined;
+      if (!events || typeof events !== 'object' || !(BACKCHANNEL_LOGOUT_EVENT in events)) {
+        throw new Error('logout_token missing backchannel-logout event');
+      }
+
+      const sid = typeof payload.sid === 'string' && payload.sid.trim() ? payload.sid.trim() : undefined;
+      const sub = typeof payload.sub === 'string' && payload.sub.trim() ? payload.sub.trim() : undefined;
+      if (!sid && !sub) {
+        throw new Error('logout_token must contain sid or sub');
+      }
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      const expiresAt = nowSec + SESSION_TTL_SECONDS + 3600;
+      pruneRevocations(nowSec);
+      if (sid) {
+        revokedSids.set(sid, expiresAt);
+      } else if (sub) {
+        revokedSubBefore.set(sub, { revokedAt: nowSec, expiresAt });
+      }
+      const kicked = kickMatchingWsClients(sid, sub);
+      console.info(
+        `[Boardgames][Back-Channel Logout] Revoked sid=${sid ?? '-'} sub=${sub ?? '-'} kickedWs=${kicked}`
+      );
+      res.status(200).json({ ok: true });
+    } catch (err: any) {
+      console.warn('[Boardgames][Back-Channel Logout] Invalid logout_token:', err?.message);
+      res.status(400).json({ error: err?.message || 'Invalid logout_token' });
     }
   });
 
   router.get('/oidc/logout', async (req: Request, res: Response) => {
     const cfg = getOidcConfig();
+    const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
     const cookies = parseCookieHeader(req.headers.cookie);
     const idTokenHint = cookies.bg_id_token || '';
     res.setHeader('Set-Cookie', [
-      `bg_session=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0`,
-      `bg_id_token=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0`,
+      `bg_session=; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=0`,
+      `bg_id_token=; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=0`,
     ]);
     if (!isOidcEnabled()) {
       res.redirect(302, '/');
@@ -305,7 +571,9 @@ if (window.opener) {
       }
       const endUrl = new URL(doc.end_session_endpoint);
       if (idTokenHint) endUrl.searchParams.set('id_token_hint', idTokenHint);
-      endUrl.searchParams.set('post_logout_redirect_uri', cfg.postLogoutUri);
+      if (isAbsoluteHttpUrl(cfg.postLogoutUri)) {
+        endUrl.searchParams.set('post_logout_redirect_uri', cfg.postLogoutUri);
+      }
       res.redirect(302, endUrl.toString());
     } catch {
       res.redirect(302, cfg.postLogoutUri);

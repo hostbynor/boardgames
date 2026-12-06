@@ -7,7 +7,7 @@ export interface SsoUser {
 
 export async function fetchSsoConfig(): Promise<{ mode: 'oidc' | 'guest'; loginUrl: string; logoutUrl: string }> {
   try {
-    const res = await fetch('/api/auth/config', { credentials: 'same-origin' });
+    const res = await fetch('/api/auth/config', { credentials: 'same-origin', cache: 'no-store' });
     if (!res.ok) throw new Error('failed');
     return (await res.json()) as { mode: 'oidc' | 'guest'; loginUrl: string; logoutUrl: string };
   } catch {
@@ -17,7 +17,7 @@ export async function fetchSsoConfig(): Promise<{ mode: 'oidc' | 'guest'; loginU
 
 export async function fetchSsoUser(): Promise<SsoUser | null> {
   try {
-    const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+    const res = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' });
     if (!res.ok) return null;
     const data = (await res.json()) as { user?: SsoUser | null };
     return data.user ?? null;
@@ -26,7 +26,7 @@ export async function fetchSsoUser(): Promise<SsoUser | null> {
   }
 }
 
-export function openSsoPopup(onSuccess: () => void): void {
+export function openSsoPopup(onSuccess: () => void, onError?: (message: string) => void): void {
   const returnTo = encodeURIComponent(window.location.pathname + window.location.search);
   const url = `/api/auth/oidc/login?popup=1&returnTo=${returnTo}`;
   const w = 480;
@@ -38,23 +38,49 @@ export function openSsoPopup(onSuccess: () => void): void {
     window.location.assign(`/api/auth/oidc/login?returnTo=${returnTo}`);
     return;
   }
-  let closedTimer: number | null = null;
+
+  let finished = false;
+  let bc: BroadcastChannel | null = null;
+  let closeTimer: number | null = null;
+
   const cleanup = () => {
-    window.removeEventListener('message', handler);
-    if (closedTimer !== null) {
-      window.clearInterval(closedTimer);
-      closedTimer = null;
+    if (finished) return;
+    finished = true;
+    window.removeEventListener('message', onMessage);
+    bc?.close();
+    if (closeTimer !== null) window.clearInterval(closeTimer);
+  };
+
+  const handlePayload = (data: unknown) => {
+    if (!data || typeof data !== 'object') return;
+    const msg = data as { type?: string; error?: string };
+    if (msg.type === 'hostbynor-sso-success') {
+      cleanup();
+      onSuccess();
+    } else if (msg.type === 'hostbynor-sso-error') {
+      cleanup();
+      onError?.(msg.error || 'Đăng nhập SSO thất bại.');
     }
   };
-  const handler = (event: MessageEvent) => {
+
+  const onMessage = (event: MessageEvent) => {
     if (event.origin !== window.location.origin) return;
-    if (event.source !== popup) return;
-    if (event.data?.type !== 'hostbynor-sso-success') return;
-    cleanup();
-    onSuccess();
+    handlePayload(event.data);
   };
-  window.addEventListener('message', handler);
-  closedTimer = window.setInterval(() => {
-    if (popup.closed) cleanup();
-  }, 500);
+  window.addEventListener('message', onMessage);
+
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      bc = new BroadcastChannel('hostbynor-sso');
+      bc.onmessage = (event: MessageEvent) => handlePayload(event.data);
+    }
+  } catch {
+    bc = null;
+  }
+
+  closeTimer = window.setInterval(() => {
+    if (popup.closed) {
+      cleanup();
+    }
+  }, 600);
 }

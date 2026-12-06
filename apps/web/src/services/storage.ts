@@ -53,10 +53,28 @@ export function saveProfile(profile: GuestProfile) {
 
 export function getStoredTheme(): 'light' | 'dark' {
   try {
-    return localStorage.getItem(KEY_THEME) === 'dark' ? 'dark' : 'light';
+    const saved = localStorage.getItem(KEY_THEME);
+    if (saved === 'dark' || saved === 'light') return saved;
   } catch {
-    return 'light';
+    // ignore
   }
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+    return 'dark';
+  }
+  return 'light';
+}
+
+export function hasManualThemeOverride(): boolean {
+  try {
+    const saved = localStorage.getItem(KEY_THEME);
+    return saved === 'dark' || saved === 'light';
+  } catch {
+    return false;
+  }
+}
+
+export function applyDocumentTheme(theme: 'light' | 'dark') {
+  document.documentElement.setAttribute('data-theme', theme);
 }
 
 export function setStoredTheme(theme: 'light' | 'dark') {

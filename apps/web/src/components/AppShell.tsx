@@ -15,6 +15,7 @@ interface AppShellProps {
   onToggleTheme: () => void;
   profile: GuestProfile;
   inRoom: boolean;
+  authStatus?: 'checking' | 'authenticated' | 'unauthenticated';
   ssoMode?: 'oidc' | 'guest';
   ssoUser?: SsoUser | null;
   onLoginSso?: () => void;
@@ -31,6 +32,7 @@ export function AppShell({
   onToggleTheme,
   profile,
   inRoom,
+  authStatus = 'unauthenticated',
   ssoMode = 'guest',
   ssoUser = null,
   onLoginSso,
@@ -51,7 +53,9 @@ export function AppShell({
       <div className="seat-card">
         <PixelAvatar seed={profile.avatarSeed} />
         <div className="seat-card__meta">
-          <div className="seat-card__name">{profile.name}</div>
+          <div className="seat-card__name">
+            {authStatus === 'checking' ? '...' : profile.name}
+          </div>
           <span className="osd" style={{ fontSize: '0.9rem' }}>
             {isOnline && serverReachable ? 'Trực tuyến' : 'Ngoại tuyến'}
           </span>
@@ -76,7 +80,7 @@ export function AppShell({
       </nav>
 
       <div className="stack" style={{ marginTop: 'auto', gap: 'var(--s2)' }}>
-        {ssoMode === 'oidc' && (
+        {authStatus !== 'checking' && ssoMode === 'oidc' && (
           ssoUser ? (
             <button type="button" className="btn" onClick={onLogoutSso}>
               Đăng xuất ({ssoUser.username})

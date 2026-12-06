@@ -2,7 +2,13 @@ import { Room, ServerError, type Client } from '@colyseus/core';
 import type { IncomingMessage } from 'node:http';
 import { getGamePlugin, MatchSessionController } from '@boardgames/game-core';
 import type { BotLevel, PlayMode, PlayerSlot, ReactionEvent } from '@boardgames/protocol';
-import { isOidcEnabled, verifySessionFromCookieHeader, type BoardgamesAuthUser } from '../auth.js';
+import {
+  isOidcEnabled,
+  registerActiveWsClient,
+  unregisterActiveWsClient,
+  verifySessionFromCookieHeader,
+  type BoardgamesAuthUser,
+} from '../auth.js';
 import { registerRoomSummary, unregisterRoomSummary } from './PresenceRoom.js';
 
 interface JoinOptions {
@@ -116,6 +122,7 @@ export class GenericGameRoom extends Room {
     const playerName = auth?.name || options.playerName?.trim() || `Khách ${this.controller.players.length + 1}`;
     const avatarSeed = auth?.avatarSeed || options.avatarSeed || playerId;
 
+    registerActiveWsClient(client, auth);
     this.clientPlayerMap.set(client.sessionId, playerId);
 
     const existing = this.controller.players.find((p) => p.id === playerId);
@@ -145,6 +152,7 @@ export class GenericGameRoom extends Room {
   }
 
   async onLeave(client: Client, consented?: boolean) {
+    unregisterActiveWsClient(client);
     const playerId = this.clientPlayerMap.get(client.sessionId);
     if (!playerId) return;
 
