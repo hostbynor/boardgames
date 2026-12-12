@@ -35,8 +35,8 @@ const ALLOWED_ORIGINS = new Set<string>([
     .filter(Boolean),
 ]);
 
-function isAllowedOrigin(origin: string | undefined): boolean {
-  if (!origin) return true; // same-origin or server-to-server requests without Origin
+function isAllowedOrigin(origin: string | undefined, requireOriginInProd = false): boolean {
+  if (!origin) return requireOriginInProd ? process.env.NODE_ENV !== 'production' : true;
   if (ALLOWED_ORIGINS.has(origin)) return true;
   if (process.env.NODE_ENV !== 'production') {
     try {
@@ -56,7 +56,54 @@ function isAllowedOrigin(origin: string | undefined): boolean {
   return false;
 }
 
+const roomResolveHits = new Map<string, { count: number; resetAt: number }>();
+
+function checkRoomResolveRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const entry = roomResolveHits.get(ip);
+  if (!entry || entry.resetAt <= now) {
+    roomResolveHits.set(ip, { count: 1, resetAt: now + 60_000 });
+    if (roomResolveHits.size > 2000) {
+      for (const [k, v] of roomResolveHits) {
+        if (v.resetAt <= now) roomResolveHits.delete(k);
+      }
+    }
+    return true;
+  }
+  if (entry.count >= 25) return false;
+  entry.count += 1;
+  return true;
+}
+
 const app = express();
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  const isHttps = (process.env.TRUST_PROXY === '1' && proto === 'https') || req.secure;
+  if (isHttps) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  const wsProto = process.env.NODE_ENV === 'production' ? "wss://boardgames.hostbynor.id.vn" : "ws: wss:";
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "frame-ancestors 'none'",
+      "form-action 'self'",
+      "script-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' data: https://fonts.gstatic.com",
+      "img-src 'self' data: https:",
+      `connect-src 'self' ${wsProto}`,
+    ].join('; ')
+  );
+  next();
+});
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -70,6 +117,10 @@ app.use(express.json());
 app.use('/api/auth', createAuthRouter());
 
 app.get('/api/health', (_req, res) => {
+  if (process.env.NODE_ENV === 'production') {
+    res.json({ ok: true, time: Date.now() });
+    return;
+  }
   res.json({ ok: true, time: Date.now(), lanIps: getLanAddresses(), port: PORT });
 });
 
@@ -87,6 +138,16 @@ app.get('/api/rooms', (req, res) => {
 });
 
 app.get('/api/rooms/resolve/:code', (req, res) => {
+  const clientIp =
+    (process.env.TRUST_PROXY === '1'
+      ? String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+      : '') ||
+    req.socket.remoteAddress ||
+    'unknown';
+  if (!checkRoomResolveRateLimit(clientIp)) {
+    res.status(429).json({ error: 'Quá nhiều yêu cầu. Vui lòng thử lại sau.' });
+    return;
+  }
   const roomId = resolveRoomIdByCode(req.params.code);
   if (!roomId) {
     res.status(404).json({ error: 'Không tìm thấy phòng với mã này.' });
@@ -119,7 +180,17 @@ if (staticDir && fs.existsSync(staticDir)) {
 
 const httpServer = http.createServer(app);
 const gameServer = new Server({
-  transport: new WebSocketTransport({ server: httpServer }),
+  transport: new WebSocketTransport({
+    server: httpServer,
+    verifyClient: (info, done) => {
+      const allowed = isAllowedOrigin(info.origin, true);
+      if (!allowed) {
+        done(false, 403, 'Forbidden Origin');
+        return;
+      }
+      done(true);
+    },
+  }),
 });
 
 gameServer.define('presence', PresenceRoom);

@@ -4,6 +4,7 @@ import { getGamePlugin, MatchSessionController } from '@boardgames/game-core';
 import type { BotLevel, PlayMode, PlayerSlot, ReactionEvent } from '@boardgames/protocol';
 import {
   isOidcEnabled,
+  isSessionRevokedForClient,
   registerActiveWsClient,
   unregisterActiveWsClient,
   verifySessionFromCookieHeader,
@@ -92,7 +93,19 @@ export class GenericGameRoom extends Room {
     this.syncPresence();
   }
 
+  private wsRateHits = new Map<string, { count: number; resetAt: number }>();
+
   private withPlayer(client: Client, fn: (playerId: string) => void) {
+    const now = Date.now();
+    const entry = this.wsRateHits.get(client.sessionId);
+    if (!entry || entry.resetAt <= now) {
+      this.wsRateHits.set(client.sessionId, { count: 1, resetAt: now + 5000 });
+    } else if (entry.count >= 40) {
+      client.send('room_error', { message: 'Bạn thao tác quá nhanh, vui lòng chậm lại.' });
+      return;
+    } else {
+      entry.count += 1;
+    }
     const pid = this.clientPlayerMap.get(client.sessionId);
     if (pid) fn(pid);
   }
@@ -163,6 +176,12 @@ export class GenericGameRoom extends Room {
     if (!consented && this.controller.status === 'playing') {
       try {
         await this.allowReconnection(client, 60);
+        const auth = (client as any).auth as BoardgamesAuthUser | null | undefined;
+        if (isSessionRevokedForClient(auth)) {
+          client.leave(4001, 'OIDC session revoked');
+          return;
+        }
+        registerActiveWsClient(client, auth);
         if (slot) slot.connected = true;
         this.broadcastSnapshots();
         return;

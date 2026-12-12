@@ -849,7 +849,12 @@ export function App() {
       ssoMode={ssoMode}
       ssoUser={ssoUser}
       onLoginSso={() => openSsoPopup(() => void refreshSsoState(), (err) => setLobbyError(err))}
-      onLogoutSso={() => window.location.assign('/api/auth/oidc/logout')}
+      onLogoutSso={() => {
+        void fetch('/api/auth/oidc/logout', { method: 'POST', credentials: 'same-origin' })
+          .then((r) => r.json())
+          .then((d: { logoutUrl?: string }) => window.location.assign(d?.logoutUrl || '/'))
+          .catch(() => window.location.assign('/'));
+      }}
     >
       {route === 'lobby'
         ? renderLobby()

@@ -117,10 +117,51 @@ export function parseCookieHeader(cookieHeader: string | undefined): Record<stri
 }
 
 function isHttpsRequest(req: IncomingMessage): boolean {
-  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
-  if (proto === 'https') return true;
-  if (proto === 'http') return false;
+  if (process.env.TRUST_PROXY === '1') {
+    const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    if (proto === 'https') return true;
+    if (proto === 'http') return false;
+  }
   return Boolean((req.socket as { encrypted?: boolean } | undefined)?.encrypted);
+}
+
+function isSameOriginPost(req: IncomingMessage): boolean {
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+  if (!host) return false;
+  const origin = String(req.headers.origin || '').trim();
+  if (origin) {
+    try {
+      return new URL(origin).host.toLowerCase() === host;
+    } catch {
+      return false;
+    }
+  }
+  const referer = String(req.headers.referer || '').trim();
+  if (referer) {
+    try {
+      return new URL(referer).host.toLowerCase() === host;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+const seenLogoutJtis = new Map<string, number>();
+
+export function isSessionRevokedForClient(auth?: BoardgamesAuthUser | null): boolean {
+  if (!auth?.sub) return false;
+  const nowSec = Math.floor(Date.now() / 1000);
+  pruneRevocations(nowSec);
+  if (auth.sid) {
+    const sidExp = revokedSids.get(auth.sid);
+    if (sidExp && sidExp > nowSec) return true;
+  }
+  const subRev = revokedSubBefore.get(auth.sub);
+  if (subRev && subRev.expiresAt > nowSec && auth.iat <= subRev.revokedAt) {
+    return true;
+  }
+  return false;
 }
 
 export function isClusterInternalRequest(req: IncomingMessage): boolean {
@@ -532,6 +573,21 @@ export function createAuthRouter(): express.Router {
       }
 
       const nowSec = Math.floor(Date.now() / 1000);
+      const jti = typeof payload.jti === 'string' && payload.jti.trim() ? payload.jti.trim() : undefined;
+      if (jti) {
+        for (const [seenJti, expSec] of seenLogoutJtis) {
+          if (expSec <= nowSec) seenLogoutJtis.delete(seenJti);
+        }
+        if (seenLogoutJtis.has(jti)) {
+          throw new Error('Replayed logout_token jti');
+        }
+        const exp = typeof payload.exp === 'number' && payload.exp > nowSec ? payload.exp : nowSec + 300;
+        seenLogoutJtis.set(jti, exp);
+        if (seenLogoutJtis.size > 5000) {
+          const oldest = seenLogoutJtis.keys().next().value;
+          if (oldest) seenLogoutJtis.delete(oldest);
+        }
+      }
       const expiresAt = nowSec + SESSION_TTL_SECONDS + 3600;
       pruneRevocations(nowSec);
       if (sid) {
@@ -550,7 +606,11 @@ export function createAuthRouter(): express.Router {
     }
   });
 
-  router.get('/oidc/logout', async (req: Request, res: Response) => {
+  router.post('/oidc/logout', async (req: Request, res: Response) => {
+    if (!isSameOriginPost(req)) {
+      res.status(403).json({ error: 'Invalid origin for logout request.' });
+      return;
+    }
     const cfg = getOidcConfig();
     const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
     const cookies = parseCookieHeader(req.headers.cookie);
@@ -560,13 +620,13 @@ export function createAuthRouter(): express.Router {
       `bg_id_token=; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=0`,
     ]);
     if (!isOidcEnabled()) {
-      res.redirect(302, '/');
+      res.json({ ok: true, logoutUrl: '/' });
       return;
     }
     try {
       const doc = await getDiscovery(cfg.issuer);
       if (!doc.end_session_endpoint) {
-        res.redirect(302, cfg.postLogoutUri);
+        res.json({ ok: true, logoutUrl: cfg.postLogoutUri });
         return;
       }
       const endUrl = new URL(doc.end_session_endpoint);
@@ -574,9 +634,9 @@ export function createAuthRouter(): express.Router {
       if (isAbsoluteHttpUrl(cfg.postLogoutUri)) {
         endUrl.searchParams.set('post_logout_redirect_uri', cfg.postLogoutUri);
       }
-      res.redirect(302, endUrl.toString());
+      res.json({ ok: true, logoutUrl: endUrl.toString() });
     } catch {
-      res.redirect(302, cfg.postLogoutUri);
+      res.json({ ok: true, logoutUrl: cfg.postLogoutUri });
     }
   });
 
