@@ -166,6 +166,7 @@ export class GenericGameRoom extends Room {
 
   async onLeave(client: Client, consented?: boolean) {
     unregisterActiveWsClient(client);
+    this.wsRateHits.delete(client.sessionId);
     const playerId = this.clientPlayerMap.get(client.sessionId);
     if (!playerId) return;
 
@@ -190,7 +191,10 @@ export class GenericGameRoom extends Room {
       }
     }
 
-    if (this.controller.status === 'waiting') {
+    this.clientPlayerMap.delete(client.sessionId);
+    const hasOtherClientForPlayer = [...this.clientPlayerMap.values()].includes(playerId);
+
+    if (this.controller.status === 'waiting' && !hasOtherClientForPlayer) {
       this.controller.players = this.controller.players.filter((p) => p.id !== playerId);
       this.controller.players.forEach((p, idx) => (p.seatIndex = idx));
       if (this.controller.hostId === playerId) {
@@ -199,9 +203,10 @@ export class GenericGameRoom extends Room {
         if (nextHuman) nextHuman.ready = true;
       }
       if (slot) this.controller.pushSystemChat(`${slot.name} đã rời phòng.`);
+    } else if (slot && hasOtherClientForPlayer) {
+      slot.connected = true;
     }
 
-    this.clientPlayerMap.delete(client.sessionId);
     this.syncPresence();
     this.broadcastSnapshots();
   }

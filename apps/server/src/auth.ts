@@ -279,12 +279,15 @@ function renderPopupCallbackHtml(opts: { ok: boolean; returnTo?: string; error?:
   try {
     if (window.opener && !window.opener.closed) {
       window.opener.postMessage(msg, window.location.origin);
-      window.close();
-      return;
     }
   } catch (e) {}
+  try {
+    window.close();
+  } catch (e) {}
   if (msg.type === 'hostbynor-sso-success') {
-    window.location.replace(fallback);
+    window.setTimeout(function () {
+      window.location.replace(fallback);
+    }, 350);
   }
 })();
 </script></body></html>`;
@@ -615,6 +618,18 @@ export function createAuthRouter(): express.Router {
     const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
     const cookies = parseCookieHeader(req.headers.cookie);
     const idTokenHint = cookies.bg_id_token || '';
+    const user = verifySessionFromCookieHeader(req.headers.cookie);
+    if (user) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const expiresAt = Math.max(user.exp, nowSec + 60);
+      pruneRevocations(nowSec);
+      if (user.sid) {
+        revokedSids.set(user.sid, expiresAt);
+      } else if (user.sub) {
+        revokedSubBefore.set(user.sub, { revokedAt: nowSec, expiresAt });
+      }
+      kickMatchingWsClients(user.sid, user.sub);
+    }
     res.setHeader('Set-Cookie', [
       `bg_session=; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=0`,
       `bg_id_token=; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=0`,

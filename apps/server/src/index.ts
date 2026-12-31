@@ -95,11 +95,11 @@ app.use((req, res, next) => {
       "object-src 'none'",
       "frame-ancestors 'none'",
       "form-action 'self'",
-      "script-src 'self' 'unsafe-inline'",
+      "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' data: https://fonts.gstatic.com",
       "img-src 'self' data: https:",
-      `connect-src 'self' ${wsProto}`,
+      `connect-src 'self' ${wsProto} https://cloudflareinsights.com`,
     ].join('; ')
   );
   next();
@@ -168,12 +168,28 @@ app.get('/api/announcement', (_req, res) => {
 });
 
 if (staticDir && fs.existsSync(staticDir)) {
-  app.use(express.static(staticDir));
+  app.use(
+    express.static(staticDir, {
+      setHeaders: (res, filePath) => {
+        const rel = path.relative(staticDir, filePath).replace(/\\/g, '/');
+        if (rel === 'index.html' || rel === 'sw.js' || rel === 'registerSW.js') {
+          res.setHeader('Cache-Control', 'no-cache');
+        } else if (rel.startsWith('assets/')) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    }),
+  );
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api/') || req.path.startsWith('/matchmake/')) {
       next();
       return;
     }
+    if (/\.[a-z0-9]+$/i.test(req.path)) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(staticDir, 'index.html'));
   });
 }
@@ -182,6 +198,8 @@ const httpServer = http.createServer(app);
 const gameServer = new Server({
   transport: new WebSocketTransport({
     server: httpServer,
+    pingInterval: 10000,
+    pingMaxRetries: 3,
     verifyClient: (info, done) => {
       const allowed = isAllowedOrigin(info.origin, true);
       if (!allowed) {

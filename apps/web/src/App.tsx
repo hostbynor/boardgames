@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { FULL_GAME_CATALOG, getGamePlugin, type GamePlugin } from '@boardgames/game-core';
 import type { CreateRoomOptions, GameSessionTransport, PresenceSummary } from '@boardgames/protocol';
 import { AppShell, type NavRoute } from './components/AppShell';
@@ -7,7 +7,12 @@ import { TabletopShell } from './components/tabletop/TabletopShell';
 import { getFxEnabled, setFxEnabled, useBoardFx } from './fx/useBoardFx';
 import { getGameScreen } from './games/registry';
 import { useGameSession } from './hooks/useGameSession';
-import { ColyseusTransport, connectPresence, getServerHttpBase } from './services/ColyseusTransport';
+import {
+  ColyseusTransport,
+  connectPresence,
+  getServerHttpBase,
+  type ColyseusTransportCallbacks,
+} from './services/ColyseusTransport';
 import { fetchSsoConfig, fetchSsoUser, openSsoPopup, type SsoUser } from './services/auth';
 import { LocalEngineTransport } from './services/LocalEngineTransport';
 import { initNorAudio, norAudio } from './services/norAudio';
@@ -70,6 +75,8 @@ export function App() {
   const [selectedPlugin, setSelectedPlugin] = useState<GamePlugin<unknown, unknown, Record<string, unknown>> | null>(null);
 
   const [transport, setTransport] = useState<GameSessionTransport | null>(null);
+  const [connectionState, setConnectionState] = useState<'connected' | 'reconnecting'>('connected');
+  const inviteAttemptedRef = useRef<string | null>(null);
   const { snapshot, lastReaction } = useGameSession(transport);
   const [passVeilDismissedFor, setPassVeilDismissedFor] = useState<string | null>(null);
   const [history, setHistory] = useState<MatchHistoryRecord[]>([]);
@@ -187,31 +194,28 @@ export function App() {
 
     const checkHealthAndPresence = async () => {
       try {
-        const res = await fetch(`${getServerHttpBase()}/api/health`);
+        const res = await fetch(`${getServerHttpBase()}/api/health`, { cache: 'no-store' });
         if (!res.ok) throw new Error('offline');
         const info = (await res.json()) as { lanIps?: string[] };
         if (cancelled) return;
         setServerReachable(true);
         setLanIps(info.lanIps ?? []);
-        disconnectPresence = await connectPresence((summary) => {
-          if (!cancelled) setPresence(summary);
-        });
-
-        const params = new URLSearchParams(window.location.search);
-        const inviteCode = params.get('room');
-        if (inviteCode && !transport) {
-          try {
-            const joined = await ColyseusTransport.joinRoom({
-              code: inviteCode,
-              playerId: profile.id,
-              playerName: profile.name,
-              avatarSeed: profile.avatarSeed,
-            });
-            if (!cancelled) setTransport(joined);
-          } catch {
-            // ignore stale invite link
-          }
-        }
+        disconnectPresence = connectPresence(
+          (summary) => {
+            if (!cancelled) setPresence(summary);
+          },
+          {
+            onStatusChange: (connected) => {
+              if (!cancelled) setServerReachable(connected);
+            },
+            onSessionExpired: () => {
+              if (!cancelled) {
+                void refreshSsoState();
+                setLobbyError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+              }
+            },
+          },
+        );
       } catch {
         if (!cancelled) setServerReachable(false);
       }
@@ -223,6 +227,20 @@ export function App() {
       disconnectPresence?.();
     };
   }, [isOnline]);
+
+  useEffect(() => {
+    if (!serverReachable || authStatus === 'checking' || transport) return;
+    const params = new URLSearchParams(window.location.search);
+    const inviteCode = params.get('room')?.trim().toUpperCase();
+    if (!inviteCode || inviteAttemptedRef.current === inviteCode) return;
+    inviteAttemptedRef.current = inviteCode;
+
+    if (ssoMode === 'oidc' && !ssoUser) {
+      ensureOnlineSso((user) => void joinRoomByCode(inviteCode, user));
+      return;
+    }
+    void joinRoomByCode(inviteCode);
+  }, [serverReachable, authStatus, ssoMode, ssoUser, transport]);
 
   useEffect(() => {
     if (route === 'history') {
@@ -262,6 +280,33 @@ export function App() {
     return counts;
   }, []);
 
+  const handleToggleTheme = () =>
+    setTheme((t) => {
+      const next = t === 'light' ? 'dark' : 'light';
+      setStoredTheme(next);
+      return next;
+    });
+
+  const makeTransportCallbacks = (): ColyseusTransportCallbacks => ({
+    onSessionExpired: () => {
+      setTransport(null);
+      setConnectionState('connected');
+      setPassVeilDismissedFor(null);
+      void refreshSsoState();
+      setLobbyError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+    },
+    onConnectionStateChange: (state, error) => {
+      if (state === 'disconnected') {
+        setTransport(null);
+        setConnectionState('connected');
+        setPassVeilDismissedFor(null);
+        if (error) setLobbyError(error);
+      } else {
+        setConnectionState(state);
+      }
+    },
+  });
+
   const startOnlineCreateRoom = async (options: CreateRoomOptions, authedUser?: SsoUser) => {
     setLobbyError(null);
     setSelectedPlugin(null);
@@ -274,7 +319,7 @@ export function App() {
             avatarSeed: authedUser.avatarSeed,
           }
         : options;
-      const t = await ColyseusTransport.createRoom(nextOptions);
+      const t = await ColyseusTransport.createRoom(nextOptions, makeTransportCallbacks());
       setTransport(t);
     } catch (err) {
       setLobbyError(err instanceof Error ? err.message : 'Chưa tạo được phòng. Thử lại nhé.');
@@ -300,12 +345,15 @@ export function App() {
   const joinRoomByCode = async (cleaned: string, authedUser?: SsoUser) => {
     setLobbyError(null);
     try {
-      const t = await ColyseusTransport.joinRoom({
-        code: cleaned,
-        playerId: authedUser?.id ?? profile.id,
-        playerName: authedUser?.name ?? profile.name,
-        avatarSeed: authedUser?.avatarSeed ?? profile.avatarSeed,
-      });
+      const t = await ColyseusTransport.joinRoom(
+        {
+          code: cleaned,
+          playerId: authedUser?.id ?? profile.id,
+          playerName: authedUser?.name ?? profile.name,
+          avatarSeed: authedUser?.avatarSeed ?? profile.avatarSeed,
+        },
+        makeTransportCallbacks(),
+      );
       setTransport(t);
       setRoomCodeInput('');
     } catch (err) {
@@ -328,12 +376,15 @@ export function App() {
   const joinPublicRoomById = async (roomId: string, authedUser?: SsoUser) => {
     setLobbyError(null);
     try {
-      const t = await ColyseusTransport.joinRoom({
-        roomId,
-        playerId: authedUser?.id ?? profile.id,
-        playerName: authedUser?.name ?? profile.name,
-        avatarSeed: authedUser?.avatarSeed ?? profile.avatarSeed,
-      });
+      const t = await ColyseusTransport.joinRoom(
+        {
+          roomId,
+          playerId: authedUser?.id ?? profile.id,
+          playerName: authedUser?.name ?? profile.name,
+          avatarSeed: authedUser?.avatarSeed ?? profile.avatarSeed,
+        },
+        makeTransportCallbacks(),
+      );
       setTransport(t);
     } catch (err) {
       setLobbyError(err instanceof Error ? err.message : 'Không vào được phòng này.');
@@ -348,6 +399,7 @@ export function App() {
   const handleLeaveRoom = async () => {
     await transport?.leave();
     setTransport(null);
+    setConnectionState('connected');
     setPassVeilDismissedFor(null);
     if (window.location.search.includes('room=')) {
       window.history.replaceState({}, '', window.location.pathname);
@@ -400,6 +452,9 @@ export function App() {
         snapshot={snapshot}
         transport={transport}
         viewerId={profile.id}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        connectionState={connectionState}
         result={result}
         lastReaction={lastReaction}
         callouts={callouts}
@@ -777,12 +832,20 @@ export function App() {
           id="guest-name"
           className="input"
           value={profile.name}
+          readOnly={Boolean(ssoUser)}
+          disabled={Boolean(ssoUser)}
           onChange={(e) => {
+            if (ssoUser) return;
             const next = { ...profile, name: e.target.value };
             setProfile(next);
             saveProfile(next);
           }}
         />
+        {ssoUser && (
+          <span className="osd" style={{ fontSize: '0.82rem' }}>
+            Tên hiển thị được đồng bộ từ tài khoản HostByNor SSO.
+          </span>
+        )}
       </div>
       <div className="row">
         <button
@@ -836,13 +899,7 @@ export function App() {
       isOnline={isOnline}
       serverReachable={serverReachable}
       theme={theme}
-      onToggleTheme={() =>
-        setTheme((t) => {
-          const next = t === 'light' ? 'dark' : 'light';
-          setStoredTheme(next);
-          return next;
-        })
-      }
+      onToggleTheme={handleToggleTheme}
       profile={profile}
       inRoom={false}
       authStatus={authStatus}
@@ -851,9 +908,18 @@ export function App() {
       onLoginSso={() => openSsoPopup(() => void refreshSsoState(), (err) => setLobbyError(err))}
       onLogoutSso={() => {
         void fetch('/api/auth/oidc/logout', { method: 'POST', credentials: 'same-origin' })
-          .then((r) => r.json())
-          .then((d: { logoutUrl?: string }) => window.location.assign(d?.logoutUrl || '/'))
-          .catch(() => window.location.assign('/'));
+          .then(async (r) => {
+            if (!r.ok) {
+              setLobbyError('Không thể đăng xuất lúc này. Vui lòng thử lại.');
+              return;
+            }
+            const d = (await r.json()) as { logoutUrl?: string };
+            setSsoUser(null);
+            setAuthStatus('unauthenticated');
+            setProfile(getOrCreateProfile());
+            window.location.assign(d?.logoutUrl || '/');
+          })
+          .catch(() => setLobbyError('Không thể đăng xuất lúc này. Vui lòng thử lại.'));
       }}
     >
       {route === 'lobby'
