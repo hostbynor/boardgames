@@ -20,14 +20,87 @@ export function getServerWsBase(): string {
   return getServerHttpBase().replace(/^http/, 'ws');
 }
 
-export async function connectPresence(onUpdate: (summary: PresenceSummary) => void): Promise<() => void> {
-  const client = new Client(getServerWsBase());
-  const room = await client.joinOrCreate('presence');
-  room.onMessage('presence', (summary: PresenceSummary) => onUpdate(summary));
+export interface PresenceOptions {
+  onStatusChange?: (connected: boolean) => void;
+  onSessionExpired?: () => void;
+}
+
+export function connectPresence(
+  onUpdate: (summary: PresenceSummary) => void,
+  options?: PresenceOptions,
+): () => void {
+  let disposed = false;
+  let room: Room | null = null;
+  let reconnectTimer: number | null = null;
+  let attempt = 0;
+
+  const scheduleReconnect = () => {
+    if (disposed || reconnectTimer !== null) return;
+    const delay = Math.min(1000 * 2 ** attempt, 15000);
+    attempt += 1;
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = null;
+      void connect();
+    }, delay);
+  };
+
+  const connect = async () => {
+    if (disposed) return;
+    try {
+      const client = new Client(getServerWsBase());
+      const nextRoom = await client.joinOrCreate('presence');
+      if (disposed) {
+        void nextRoom.leave(true);
+        return;
+      }
+      room = nextRoom;
+      attempt = 0;
+      options?.onStatusChange?.(true);
+
+      nextRoom.onMessage('presence', (summary: PresenceSummary) => {
+        if (!disposed) onUpdate(summary);
+      });
+      nextRoom.onError(() => {
+        if (!disposed) options?.onStatusChange?.(false);
+      });
+      nextRoom.onLeave((code) => {
+        if (disposed || room !== nextRoom) return;
+        room = null;
+        options?.onStatusChange?.(false);
+        if (code === 4001) {
+          options?.onSessionExpired?.();
+          return;
+        }
+        scheduleReconnect();
+      });
+    } catch {
+      if (!disposed) {
+        options?.onStatusChange?.(false);
+        scheduleReconnect();
+      }
+    }
+  };
+
+  void connect();
+
   return () => {
-    void room.leave();
+    disposed = true;
+    if (reconnectTimer !== null) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    const active = room;
+    room = null;
+    void active?.leave(true);
   };
 }
+
+export interface ColyseusTransportCallbacks {
+  onSessionExpired?: () => void;
+  onConnectionStateChange?: (state: 'connected' | 'reconnecting' | 'disconnected', error?: string) => void;
+}
+
+const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000];
 
 export class ColyseusTransport<
   TState = unknown,
@@ -35,16 +108,28 @@ export class ColyseusTransport<
   TConfig extends Record<string, unknown> = Record<string, unknown>,
 > implements GameSessionTransport<TState, TMove, TConfig>
 {
+  private client: Client;
   private room: Room | null = null;
   private snapshot: RoomSnapshot<TState, TConfig> | null = null;
   private listeners = new Set<(snap: RoomSnapshot<TState, TConfig>) => void>();
   private reactionListeners = new Set<(ev: ReactionEvent) => void>();
+  private callbacks?: ColyseusTransportCallbacks;
+  private reconnectionToken: string | null = null;
+  private intentionallyLeft = false;
+  private reconnecting = false;
+  private reconnectTimer: number | null = null;
+
+  private constructor(client: Client, callbacks?: ColyseusTransportCallbacks) {
+    this.client = client;
+    this.callbacks = callbacks;
+  }
 
   static async createRoom<S, M, C extends Record<string, unknown>>(
     options: CreateRoomOptions<C>,
+    callbacks?: ColyseusTransportCallbacks,
   ): Promise<ColyseusTransport<S, M, C>> {
-    const transport = new ColyseusTransport<S, M, C>();
     const client = new Client(getServerWsBase());
+    const transport = new ColyseusTransport<S, M, C>(client, callbacks);
     const room = await client.create('game_room', {
       gameId: options.gameId,
       isPrivate: options.isPrivate,
@@ -60,10 +145,13 @@ export class ColyseusTransport<
 
   static async joinRoom<S, M, C extends Record<string, unknown>>(
     options: JoinRoomOptions,
+    callbacks?: ColyseusTransportCallbacks,
   ): Promise<ColyseusTransport<S, M, C>> {
     let targetRoomId = options.roomId;
     if (!targetRoomId && options.code) {
-      const res = await fetch(`${getServerHttpBase()}/api/rooms/resolve/${encodeURIComponent(options.code)}`);
+      const res = await fetch(`${getServerHttpBase()}/api/rooms/resolve/${encodeURIComponent(options.code)}`, {
+        cache: 'no-store',
+      });
       if (!res.ok) {
         throw new Error('Không tìm thấy phòng với mã này.');
       }
@@ -74,8 +162,8 @@ export class ColyseusTransport<
       throw new Error('Thiếu mã phòng.');
     }
 
-    const transport = new ColyseusTransport<S, M, C>();
     const client = new Client(getServerWsBase());
+    const transport = new ColyseusTransport<S, M, C>(client, callbacks);
     const room = await client.joinById(targetRoomId, {
       playerId: options.playerId,
       playerName: options.playerName,
@@ -87,6 +175,10 @@ export class ColyseusTransport<
 
   private attachRoom(room: Room) {
     this.room = room;
+    this.reconnectionToken = room.reconnectionToken;
+    this.reconnecting = false;
+    this.callbacks?.onConnectionStateChange?.('connected');
+
     room.onMessage('snapshot', (snap: RoomSnapshot<TState, TConfig>) => {
       this.snapshot = snap;
       for (const listener of this.listeners) listener(snap);
@@ -100,6 +192,67 @@ export class ColyseusTransport<
         for (const listener of this.listeners) listener(this.snapshot);
       }
     });
+    room.onError((_code, message) => {
+      if (this.intentionallyLeft || this.room !== room) return;
+      if (this.snapshot && message) {
+        this.snapshot = { ...this.snapshot, lastError: message };
+        for (const listener of this.listeners) listener(this.snapshot);
+      }
+    });
+    room.onLeave((code) => {
+      if (this.intentionallyLeft || this.room !== room) return;
+      this.room = null;
+      if (code === 4001) {
+        this.callbacks?.onSessionExpired?.();
+        return;
+      }
+      if (code === 1000) {
+        this.callbacks?.onConnectionStateChange?.('disconnected');
+        return;
+      }
+      void this.attemptReconnect();
+    });
+  }
+
+  private async attemptReconnect() {
+    if (this.reconnecting || this.intentionallyLeft) return;
+    if (!this.reconnectionToken) {
+      this.callbacks?.onConnectionStateChange?.('disconnected', 'Mất kết nối với phòng chơi.');
+      return;
+    }
+
+    this.reconnecting = true;
+    this.callbacks?.onConnectionStateChange?.('reconnecting');
+
+    for (const delayMs of RECONNECT_DELAYS_MS) {
+      if (this.intentionallyLeft) return;
+      await new Promise<void>((resolve) => {
+        this.reconnectTimer = window.setTimeout(() => {
+          this.reconnectTimer = null;
+          resolve();
+        }, delayMs);
+      });
+      if (this.intentionallyLeft) return;
+      try {
+        const reconnected = await this.client.reconnect(this.reconnectionToken);
+        if (this.intentionallyLeft) {
+          void reconnected.leave(true);
+          return;
+        }
+        this.attachRoom(reconnected);
+        return;
+      } catch {
+        // retry with next backoff delay
+      }
+    }
+
+    this.reconnecting = false;
+    if (!this.intentionallyLeft) {
+      this.callbacks?.onConnectionStateChange?.(
+        'disconnected',
+        'Mất kết nối với máy chủ. Đã quay về sảnh.',
+      );
+    }
   }
 
   getSnapshot() {
@@ -178,9 +331,15 @@ export class ColyseusTransport<
   }
 
   async leave() {
-    await this.room?.leave(true);
+    this.intentionallyLeft = true;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const active = this.room;
     this.room = null;
     this.listeners.clear();
     this.reactionListeners.clear();
+    await active?.leave(true);
   }
 }

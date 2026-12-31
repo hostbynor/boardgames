@@ -81,6 +81,11 @@ export function openSsoPopup(onSuccess: () => void, onError?: (message: string) 
   closeTimer = window.setInterval(() => {
     if (popup.closed) {
       cleanup();
+      window.setTimeout(() => {
+        void fetchSsoUser().then((user) => {
+          if (user) onSuccess();
+        });
+      }, 250);
     }
   }, 600);
 }

@@ -12,6 +12,9 @@ interface TabletopShellProps {
   snapshot: RoomSnapshot;
   transport: GameSessionTransport;
   viewerId: string;
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
+  connectionState?: 'connected' | 'reconnecting';
   result: GameResult | null;
   lastReaction: ReactionEvent | null;
   callouts: FxCallout[];
@@ -35,6 +38,9 @@ export function TabletopShell({
   snapshot,
   transport,
   viewerId,
+  theme,
+  onToggleTheme,
+  connectionState = 'connected',
   result,
   lastReaction,
   callouts,
@@ -48,10 +54,10 @@ export function TabletopShell({
   const [chatInput, setChatInput] = useState('');
   const [copied, setCopied] = useState(false);
   const [fxOn, setFxOn] = useState(() => getFxEnabled());
-  const [darkTheme, setDarkTheme] = useState(() => document.documentElement.dataset.theme === 'dark');
   const [botLevelToAdd, setBotLevelToAdd] = useState<BotLevel>('medium');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [activeBubble, setActiveBubble] = useState<ReactionEvent | null>(null);
+  const darkTheme = theme === 'dark';
 
   const isHost = snapshot.hostId === viewerId;
   const publicActiveIds = snapshot.activeWindow?.publicActiveActorIds ?? [];
@@ -176,6 +182,16 @@ export function TabletopShell({
           <div className="reaction-float" aria-live="polite">
             <span>{activeBubble.emoji}</span>
             <span>{snapshot.players.find((p) => p.id === activeBubble.senderId)?.name ?? ''}</span>
+          </div>
+        )}
+
+        {connectionState === 'reconnecting' && (
+          <div
+            className="notice notice--warn"
+            role="status"
+            style={{ position: 'absolute', top: 8, left: 12, right: 12, zIndex: 33, background: 'var(--bg)' }}
+          >
+            Mất kết nối tạm thời · Đang kết nối lại với phòng chơi...
           </div>
         )}
 
@@ -422,16 +438,7 @@ export function TabletopShell({
             type="button"
             className="btn"
             aria-label={darkTheme ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
-            onClick={() => {
-              const next = !darkTheme;
-              setDarkTheme(next);
-              document.documentElement.dataset.theme = next ? 'dark' : 'light';
-              try {
-                window.localStorage.setItem('nor-theme', next ? 'dark' : 'light');
-              } catch {
-                // ignore storage errors
-              }
-            }}
+            onClick={onToggleTheme}
           >
             {darkTheme ? '☀ Sáng' : '◐ Tối'}
           </button>

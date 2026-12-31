@@ -34,12 +34,22 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/auth/'),
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/api/auth/') ||
+              url.pathname === '/api/health' ||
+              url.pathname === '/api/online' ||
+              url.pathname === '/api/rooms' ||
+              url.pathname.startsWith('/api/rooms/'),
             handler: 'NetworkOnly',
           },
           {
             urlPattern: ({ url }) =>
-              url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/auth/'),
+              url.pathname.startsWith('/api/') &&
+              !url.pathname.startsWith('/api/auth/') &&
+              url.pathname !== '/api/health' &&
+              url.pathname !== '/api/online' &&
+              url.pathname !== '/api/rooms' &&
+              !url.pathname.startsWith('/api/rooms/'),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'boardgames-api-cache',
